@@ -59,7 +59,7 @@ test('durable email outbox saves before sending, retries failures and does not r
   let outbox=(await sql.exec('SELECT state,attempts,last_result,last_http_status FROM email_outbox'))[0];
   assert.deepEqual(outbox,{state:'pending',attempts:1,last_result:'provider_error',last_http_status:503});
   const retry=(await sql.exec('SELECT next_attempt,last_attempt FROM email_outbox'))[0];
-  assert.equal(retry.next_attempt-retry.last_attempt,3600000,'persist the requested wait in SQLite');
+  assert.ok(retry.next_attempt-retry.last_attempt>=3600000,'the persisted wait must not be shortened by transport time');
   const ns=await mf.getDurableObjectNamespace('PROJECT_INBOX');const store=ns.get(ns.idFromName(name));
   await store.runDeliveryAlarm();assert.equal(calls,1,'an early alarm must not send during the requested wait');
   await sql.exec('UPDATE email_outbox SET next_attempt=0');fail=false;
@@ -73,7 +73,7 @@ test('durable email outbox saves before sending, retries failures and does not r
   response=await call();assert.equal((await response.json()).providerDelivery,'pending');assert.equal(calls,3);
   const limited=(await sql.exec('SELECT state,attempts,next_attempt,last_attempt,last_result FROM email_outbox WHERE id=?',input.id))[0];
   assert.equal(limited.state,'pending');assert.equal(limited.attempts,1);assert.equal(limited.last_result,'rate_limited');
-  assert.equal(limited.next_attempt-limited.last_attempt,3600000);
+  assert.ok(limited.next_attempt-limited.last_attempt>=3600000);
   response=await call();assert.equal((await response.json()).providerDelivery,'pending');assert.equal(calls,3,'throttled duplicate must keep the persisted wait');
  } finally {await mf.dispose();}
 });
