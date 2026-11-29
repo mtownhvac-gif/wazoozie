@@ -191,9 +191,12 @@ export class ProjectInbox extends DurableObject {
     }
     const attempts = row.attempts + 1;
     const state = accepted ? 'automation_accepted' : attempts >= 10 ? 'failed' : 'pending';
-    const next = now + emailRetryDelay(attempts, retryAfter, now);
+    // Retry-After seconds start when the response arrives, not when its fetch
+    // began. Slow failures must not consume the provider's requested wait.
+    const completedAt = Date.now();
+    const next = completedAt + emailRetryDelay(attempts, retryAfter, completedAt);
     this.ctx.storage.sql.exec('UPDATE email_outbox SET state=?,attempts=?,next_attempt=?,last_attempt=?,last_result=?,last_http_status=? WHERE id=?',state,attempts,next,now,result,httpStatus,id);
-    await this.scheduleEmailAlarm(now);
+    await this.scheduleEmailAlarm(completedAt);
     return state;
   }
 
