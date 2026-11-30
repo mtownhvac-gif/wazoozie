@@ -21,6 +21,7 @@ export class ProjectInbox extends DurableObject {
     if (!ctx.storage.sql.exec('PRAGMA table_info(project_briefs)').toArray().some(column => column.name === 'neighbor_code')) ctx.storage.sql.exec('ALTER TABLE project_briefs ADD COLUMN neighbor_code TEXT');
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS neighbor_referrals(id TEXT PRIMARY KEY, code TEXT UNIQUE NOT NULL, created_at INTEGER NOT NULL, name TEXT NOT NULL, email TEXT, phone TEXT, consent_version TEXT NOT NULL, fingerprint TEXT NOT NULL)");
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS email_outbox(id TEXT PRIMARY KEY, payload TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0, next_attempt INTEGER NOT NULL, expires INTEGER NOT NULL, last_attempt INTEGER, last_result TEXT NOT NULL DEFAULT 'queued', last_http_status INTEGER)");
+    ctx.storage.sql.exec('CREATE INDEX IF NOT EXISTS outbox_due ON email_outbox(state,next_attempt,id)');
     const outboxColumns = new Set(ctx.storage.sql.exec('PRAGMA table_info(email_outbox)').toArray().map(column => column.name));
     if (!outboxColumns.has('last_attempt')) ctx.storage.sql.exec('ALTER TABLE email_outbox ADD COLUMN last_attempt INTEGER');
     if (!outboxColumns.has('last_result')) ctx.storage.sql.exec("ALTER TABLE email_outbox ADD COLUMN last_result TEXT NOT NULL DEFAULT 'queued'");
@@ -202,7 +203,7 @@ export class ProjectInbox extends DurableObject {
 
   async alarm() {
     const now = Date.now();
-    const due = this.ctx.storage.sql.exec("SELECT id FROM email_outbox WHERE state='pending' AND next_attempt<=? LIMIT 10",now).toArray();
+    const due = this.ctx.storage.sql.exec("SELECT id FROM email_outbox WHERE state='pending' AND next_attempt<=? ORDER BY next_attempt,id LIMIT 10",now).toArray();
     for (const row of due) await this.deliverBrief(row.id);
     this.ctx.storage.sql.exec('DELETE FROM email_outbox WHERE expires<?', now - 88*86400000);
     this.ctx.storage.sql.exec('DELETE FROM neighbor_referrals WHERE created_at<?', now - 90 * 86400000);
