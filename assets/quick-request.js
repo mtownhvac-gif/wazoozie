@@ -20,6 +20,18 @@ function contacts(business) {
   }
   return box;
 }
+function showError(message) {
+  const error = $('request-error');
+  error.replaceChildren(document.createTextNode(message));
+  // An uncertain save keeps its original business even while the form is locked.
+  const business = BUSINESSES[pending?.provider || INTENTS[service.value]?.provider];
+  if (business) {
+    const call = document.createElement('a'); call.className = 'request-error-call';
+    call.href = `tel:${business.tel}`; call.textContent = `Call ${business.name}: ${business.phone}`;
+    error.append(call);
+  }
+  error.hidden = false; error.focus();
+}
 function update() {
   const business = selectedBusiness(), container = $('request-business');
   container.replaceChildren();
@@ -95,10 +107,10 @@ form.addEventListener('submit', async event => {
   if (busy || complete || (!pending && (!ready || !providers.includes(INTENTS[service.value]?.provider) || !form.reportValidity()))) return;
   const error = $('request-error'); error.hidden = true;
   if (pending && pendingMonth !== new Date().toISOString().slice(0,7)) {
-    error.textContent = `Please call the business with reference WZ-${id.slice(0,8).toUpperCase()} to check receipt before starting another request.`; error.hidden = false; return;
+    showError(`Please call the business with reference WZ-${id.slice(0,8).toUpperCase()} to check receipt before starting another request.`); return;
   }
   if (!pending) {
-    if (Date.now() - startedAt < 2100) {error.textContent = 'Please take a moment to review your details, then send.'; error.hidden = false; return;}
+    if (Date.now() - startedAt < 2100) {showError('Please take a moment to review your details, then send.'); return;}
     const data = Object.fromEntries(new FormData(form));
     pending = {...data,id,startedAt,provider:INTENTS[data.intent].provider,notifyProvider:true,consent:form.elements.consent.checked,consentVersion:CONSENT_VERSION,equipment:'',source:'start-page',entryContext:entryContext(params.get('entry'))};
     pendingMonth = new Date().toISOString().slice(0,7);
@@ -125,7 +137,7 @@ form.addEventListener('submit', async event => {
       'If you need help soon, call the business and give your reference.'].join('\n');
     form.hidden = true; $('request-receipt').hidden = false; $('request-receipt').focus(); pending = undefined;
   } catch (exception) {
-    error.textContent = `${exception.message}${pending ? ` Reference: WZ-${id.slice(0,8).toUpperCase()}.` : ''}`; error.hidden = false;
+    showError(`${exception.message}${pending ? ` Reference: WZ-${id.slice(0,8).toUpperCase()}.` : ''}`);
   } finally { busy = false; form.removeAttribute('aria-busy'); update(); }
 });
 update(); check();

@@ -114,3 +114,23 @@ test('an uncertain save never exposes an email draft containing unconfirmed requ
  const e=await page(async url=>url.includes('capabilities')?Response.json({captureReady:true,emailProviders:['middletown']}):Response.json({error:'Synthetic temporary failure'},{status:503}));
  try{e.complete();e.submit();await tick();assert.equal(e.$('request-receipt').hidden,true);assert.equal(e.$('receipt-email-fallback').hidden,true);const link=e.$('receipt-email');link.addEventListener('click',event=>event.preventDefault());link.click();assert.equal(new URL(link.href).search,'');assert.equal(e.posts().length,1);}finally{e.close();}
 });
+
+test('uncertain saves focus an actionable error with the chosen business phone and keep the exact retry',async()=>{
+ for(const [intent,provider,tel,name] of [['comfort','middletown','+16105006416','Middletown HVAC'],['electrical','ryan','+14452589962','Ryan Dugan Electric LLC']]){
+  let succeed=false;
+  const e=await page(async(url,options)=>url.includes('capabilities')?Response.json({captureReady:true,emailProviders:['middletown','ryan']}):succeed?Response.json({reference:JSON.parse(options.body).id,status:'saved',providerDelivery:'pending'}):Response.json({error:'Synthetic connection failure'},{status:503}),{search:'?intent='+intent});
+  try{
+   e.complete();e.submit();await tick();const error=e.$('request-error'),link=error.querySelector('a');
+   assert.equal(e.d.activeElement,error);assert.equal(error.hidden,false);assert.equal(link.getAttribute('href'),'tel:'+tel);assert.ok(link.textContent.includes(name));
+   const saved=JSON.parse(e.posts()[0].options.body);assert.equal(saved.provider,provider);assert.ok(error.textContent.includes('WZ-'+saved.id.slice(0,8).toUpperCase()));assert.equal(e.form.elements.name.disabled,true);
+   // A normal click leaves sending to the homeowner's dialer and adds no intake POST.
+   link.addEventListener('click',event=>event.preventDefault());link.click();assert.equal(e.posts().length,1);
+   succeed=true;e.submit();await tick();assert.equal(e.posts()[1].options.body,e.posts()[0].options.body);assert.equal(error.hidden,true);assert.equal(e.$('request-receipt').hidden,false);
+  }finally{e.close();}
+ }
+});
+
+test('definite validation errors offer the selected contact without taking away editable corrections',async()=>{
+ const e=await page(async url=>url.includes('capabilities')?Response.json({captureReady:true,emailProviders:['middletown']}):Response.json({error:'Check your phone number.'},{status:400}));
+ try{e.complete();e.submit();await tick();assert.equal(e.d.activeElement,e.$('request-error'));assert.match(e.$('request-error').textContent,/Check your phone number/);assert.ok(e.$('request-error').querySelector('a[href="tel:+16105006416"]'));assert.equal(e.form.elements.phone.disabled,false);assert.equal(e.$('request-receipt').hidden,true);assert.equal(e.posts().length,1);}finally{e.close();}
+});
