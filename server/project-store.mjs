@@ -153,7 +153,7 @@ export class ProjectInbox extends DurableObject {
   }
 
   async scheduleEmailAlarm(now = Date.now()) {
-    const next = this.ctx.storage.sql.exec("SELECT min(next_attempt) AS n FROM email_outbox WHERE state='pending'").toArray()[0]?.n;
+    const next = this.ctx.storage.sql.exec("SELECT min(min(next_attempt,expires)) AS n FROM email_outbox WHERE state='pending'").toArray()[0]?.n;
     const target = Math.min(now + 86400000, next == null ? Infinity : Math.max(now + 1000, next));
     const current = await this.ctx.storage.getAlarm();
     if (!current || current > target) await this.ctx.storage.setAlarm(target);
@@ -170,11 +170,11 @@ export class ProjectInbox extends DurableObject {
     if (!row) return 'not_sent';
     if (row.state !== 'pending') return row.state;
     const now = Date.now();
-    if (row.next_attempt > now) return 'pending';
     if (row.expires <= now || row.attempts >= 10) {
       this.ctx.storage.sql.exec("UPDATE email_outbox SET state='failed',last_result=? WHERE id=?",row.expires <= now ? 'expired' : 'attempt_limit',id);
       return 'failed';
     }
+    if (row.next_attempt > now) return 'pending';
     const hook = this.env.MIDDLETOWN_ZAPIER_WEBHOOK;
     let accepted = false;
     let result = 'configuration_error';
@@ -203,6 +203,9 @@ export class ProjectInbox extends DurableObject {
 
   async alarm() {
     const now = Date.now();
+    // Expiry is a terminal state even when retry backoff extends beyond it.
+    // Close these rows without spending the bounded delivery batch on them.
+    this.ctx.storage.sql.exec("UPDATE email_outbox SET state='failed',last_result='expired' WHERE state='pending' AND expires<=?", now);
     const due = this.ctx.storage.sql.exec("SELECT id FROM email_outbox WHERE state='pending' AND next_attempt<=? ORDER BY next_attempt,id LIMIT 10",now).toArray();
     for (const row of due) await this.deliverBrief(row.id);
     this.ctx.storage.sql.exec('DELETE FROM email_outbox WHERE expires<?', now - 88*86400000);
