@@ -187,7 +187,9 @@ export class ProjectInbox extends DurableObject {
         httpStatus = response.status;
         if (response.status === 429 || response.status === 503) retryAfter = response.headers.get('Retry-After');
         result = accepted ? 'accepted' : response.status === 429 ? 'rate_limited' : response.status >= 500 ? 'provider_error' : 'rejected';
-        await response.body?.cancel();
+        // The HTTP result is authoritative. Discarding its unused body must
+        // neither overwrite that result nor block persistence and the queue.
+        response.body?.cancel().catch(() => {});
       } catch { result = 'transport_error'; }
     }
     const attempts = row.attempts + 1;
