@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {JSDOM} from 'jsdom';
 import {saveEstimateHandoff} from '../assets/estimate-handoff.mjs';
 import {validateBrief} from '../server/brief-validation.mjs';
+import {emailPayload} from '../server/provider-email.mjs';
 let sequence=0;
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 async function page(handler,{search='?intent=comfort&entry=home',notes,intent='secondopinion',age=0}={}) {
@@ -31,9 +32,25 @@ test('the form fails closed when alerts are not configured, while direct phone c
 test('changing service changes the named recipient and clears consent',async()=>{
  const e=await page();try{e.complete();e.form.elements.intent.value='electrical';e.form.elements.intent.dispatchEvent(new e.dom.window.Event('change'));assert.equal(e.form.elements.consent.checked,false);assert.match(e.$('request-permission').textContent,/Ryan Dugan/);e.form.elements.consent.checked=true;e.submit();await tick();assert.equal(JSON.parse(e.posts()[0].options.body).provider,'ryan');}finally{e.close();}
 });
+
+test('short requests retain only recognized referral tags in the saved alert without changing the selected business',async()=>{
+ for(const ref of ['partner-ryan','partner-liberator','partner-cooke','neighbor','unknown','https://example.invalid/private?name=PRIVATE','']){
+  const e=await page(undefined,{search:'?intent=comfort&entry=pricing&ref='+encodeURIComponent(ref)+'&private=PRIVATE'});
+  try{
+   e.complete();e.submit();await tick();assert.equal(e.posts().length,1);
+   const payload=JSON.parse(e.posts()[0].options.body),expected=['partner-ryan','partner-liberator','partner-cooke','neighbor'].includes(ref)?ref:'start-page';
+   assert.equal(payload.source,expected);assert.equal(payload.provider,'middletown');assert.equal(payload.intent,'comfort');assert.equal(payload.entryContext,'pricing');
+   const {brief,error}=validateBrief(payload);assert.equal(error,undefined);assert.equal(brief.source,expected);
+   assert.match(emailPayload(brief).message,new RegExp('Referral source: '+expected));
+   assert.doesNotMatch(e.posts()[0].options.body,/PRIVATE|example.invalid\/private/);
+   assert.equal(Object.hasOwn(payload,'neighborCode'),false,'a source tag must not invent individual referral credit');
+   assert.equal(e.dom.window.localStorage.length,0);assert.equal(e.dom.window.sessionStorage.length,0);
+  }finally{e.close();}
+ }
+});
 test('timeouts lock the exact request, ignore a late response, prevent double sends and retry with identical content',async()=>{
- let posts=0,late;const e=await page(async(url,options)=>url.includes('capabilities')?Response.json({captureReady:true,emailProviders:['middletown']}):++posts===1?new Promise(resolve=>{late=resolve;}):Response.json({status:'saved',reference:JSON.parse(options.body).id,providerDelivery:'pending'}));
- try{e.complete();e.submit();e.submit();await tick();assert.equal(e.posts().length,1);assert.equal(e.form.elements.name.disabled,true);assert.match(e.$('request-status').textContent,/Sending your request/);e.expire(20000);await tick();assert.match(e.$('request-send').textContent,/Retry the same/);assert.equal(e.$('request-send').disabled,false);late(Response.json({status:'saved',reference:JSON.parse(e.posts()[0].options.body).id,providerDelivery:'automation_accepted'}));await tick();assert.equal(e.$('request-receipt').hidden,true);e.submit();await tick();assert.equal(e.posts().length,2);assert.equal(e.posts()[0].options.body,e.posts()[1].options.body);assert.equal(e.$('request-receipt').hidden,false);assert.match(e.$('request-delivery').textContent,/another delivery attempt/);}finally{e.close();}
+ let posts=0,late;const e=await page(async(url,options)=>url.includes('capabilities')?Response.json({captureReady:true,emailProviders:['middletown']}):++posts===1?new Promise(resolve=>{late=resolve;}):Response.json({status:'saved',reference:JSON.parse(options.body).id,providerDelivery:'pending'}),{search:'?intent=comfort&entry=home&ref=partner-ryan'});
+ try{e.complete();e.submit();e.submit();await tick();assert.equal(e.posts().length,1);assert.equal(e.form.elements.name.disabled,true);assert.match(e.$('request-status').textContent,/Sending your request/);e.expire(20000);await tick();assert.match(e.$('request-send').textContent,/Retry the same/);assert.equal(e.$('request-send').disabled,false);late(Response.json({status:'saved',reference:JSON.parse(e.posts()[0].options.body).id,providerDelivery:'automation_accepted'}));await tick();assert.equal(e.$('request-receipt').hidden,true);e.submit();await tick();assert.equal(e.posts().length,2);assert.equal(e.posts()[0].options.body,e.posts()[1].options.body);assert.equal(JSON.parse(e.posts()[1].options.body).source,'partner-ryan');assert.equal(e.$('request-receipt').hidden,false);assert.match(e.$('request-delivery').textContent,/another delivery attempt/);}finally{e.close();}
 });
 test('mismatched receipts never show success and definite validation errors allow correction',async()=>{
  let mode='invalid';const e=await page(async(url)=>url.includes('capabilities')?Response.json({captureReady:true,emailProviders:['middletown']}):mode==='invalid'?Response.json({error:'Please check your phone.'},{status:400}):Response.json({status:'saved',reference:'wrong-reference',providerDelivery:'automation_accepted'}));

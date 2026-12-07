@@ -112,7 +112,7 @@ form.addEventListener('submit', async event => {
   if (!pending) {
     if (Date.now() - startedAt < 2100) {showError('Please take a moment to review your details, then send.'); return;}
     const data = Object.fromEntries(new FormData(form));
-    pending = {...data,id,startedAt,provider:INTENTS[data.intent].provider,notifyProvider:true,consent:form.elements.consent.checked,consentVersion:CONSENT_VERSION,equipment:'',source:'start-page',entryContext:entryContext(params.get('entry'))};
+    pending = {...data,id,startedAt,provider:INTENTS[data.intent].provider,notifyProvider:true,consent:form.elements.consent.checked,consentVersion:CONSENT_VERSION,equipment:'',source:['partner-ryan','partner-liberator','partner-cooke','neighbor'].includes(params.get('ref'))?params.get('ref'):'start-page',entryContext:entryContext(params.get('entry'))};
     pendingMonth = new Date().toISOString().slice(0,7);
   }
   busy = true; lock(true); form.setAttribute('aria-busy','true'); update();
