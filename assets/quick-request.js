@@ -1,9 +1,12 @@
 import {BUSINESSES, INTENTS, CONSENT_VERSION} from './project-config.mjs';
 import {takeEstimateHandoff} from './estimate-handoff.mjs';
 import {entryContext} from './lead-context.mjs';
+import {neighborCode} from './neighbor-config.mjs';
 const $ = id => document.getElementById(id);
 const form = $('quickRequest'), service = form.elements.intent;
 const params = new URLSearchParams(location.search);
+const incomingNeighbor = neighborCode(params.get('neighbor'));
+$('request-neighbor').hidden = !incomingNeighbor;
 const startedAt = Date.now(), id = crypto.randomUUID();
 let ready = false, providers = [], pending, pendingMonth, busy = false, complete = false;
 let receiptText = '', savedRequest;
@@ -112,7 +115,7 @@ form.addEventListener('submit', async event => {
   if (!pending) {
     if (Date.now() - startedAt < 2100) {showError('Please take a moment to review your details, then send.'); return;}
     const data = Object.fromEntries(new FormData(form));
-    pending = {...data,id,startedAt,provider:INTENTS[data.intent].provider,notifyProvider:true,consent:form.elements.consent.checked,consentVersion:CONSENT_VERSION,equipment:'',source:['partner-ryan','partner-liberator','partner-cooke','neighbor'].includes(params.get('ref'))?params.get('ref'):'start-page',entryContext:entryContext(params.get('entry'))};
+    pending = {...data,...(incomingNeighbor && $('request-neighbor-keep').checked ? {neighborCode:incomingNeighbor} : {}),id,startedAt,provider:INTENTS[data.intent].provider,notifyProvider:true,consent:form.elements.consent.checked,consentVersion:CONSENT_VERSION,equipment:'',source:['partner-ryan','partner-liberator','partner-cooke','neighbor'].includes(params.get('ref'))?params.get('ref'):'start-page',entryContext:entryContext(params.get('entry'))};
     pendingMonth = new Date().toISOString().slice(0,7);
   }
   busy = true; lock(true); form.setAttribute('aria-busy','true'); update();
@@ -125,6 +128,12 @@ form.addEventListener('submit', async event => {
     }
     if (result?.status !== 'saved' || result.reference !== id || !['automation_accepted','pending','failed','not_sent'].includes(result.providerDelivery)) throw new Error('We could not confirm receipt. Please retry the same request or call directly.');
     savedRequest = pending; complete = true;
+    if (savedRequest.neighborCode) {
+      $('receipt-neighbor').hidden = false;
+      $('receipt-neighbor').textContent = result.referralAttributed === true
+        ? 'Your neighbor introduction was attached to this request. Any service credit still requires office verification of a qualifying paid job.'
+        : 'Your request was saved, but this neighbor introduction could not be confirmed. It may have expired. Ask the office before assuming any credit.';
+    }
     $('receipt-email').dataset.requestProvider = savedRequest.provider;
     $('receipt-email-fallback').hidden = false;
     $('request-reference').textContent = `Reference: WZ-${id.slice(0,8).toUpperCase()}`;
