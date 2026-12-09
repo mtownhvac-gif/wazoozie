@@ -1,4 +1,5 @@
 import {entryContext} from '../lead-context.mjs';
+import {neighborCode} from '../neighbor-config.mjs';
 import {BUSINESSES,INTENTS} from '../project-config.mjs';
 // Zapier's inherited email action renders HTML: escape every homeowner value.
 const escape = value => String(value || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -10,6 +11,8 @@ export function emailPayload(b,receivedAt=Date.now()) {
   // The message must remain actionable if a template or manual forward omits
   // the separate contact fields. Escape these values with the rest of the body.
   lines.splice(3,0,`Name: ${b.name}`,`Phone: ${b.phone}`,`Email: ${b.email || 'Not supplied'}`);
+  const introduction = neighborCode(b.neighborCode);
+  if (introduction) lines.splice(6,0,`Neighbor introduction code: ${introduction}`,'Attribution only. The office must verify a qualifying paid referral under the existing terms before any service credit.');
   return {reference:b.id,name:escape(b.name),phone:escape(b.phone),email:escape(b.email),source:'Wazoozie project request',page:'https://wazoozie.com/start/',message:lines.map(escape).join('<br>'),transcript:''};
 }
 
