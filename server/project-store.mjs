@@ -176,11 +176,12 @@ export class ProjectInbox extends DurableObject {
     }
     if (row.next_attempt > now) return 'pending';
     const hook = this.env.MIDDLETOWN_ZAPIER_WEBHOOK;
+    const configured = validWebhook(hook);
     let accepted = false;
     let result = 'configuration_error';
     let httpStatus = null;
     let retryAfter = null;
-    if (validWebhook(hook)) {
+    if (configured) {
       try {
         const response = await fetch(hook, {method:'POST', redirect:'manual', headers:{'Content-Type':'application/json'}, body:row.payload, signal:AbortSignal.timeout(8000)});
         accepted = response.ok;
@@ -192,13 +193,15 @@ export class ProjectInbox extends DurableObject {
         response.body?.cancel().catch(() => {});
       } catch { result = 'transport_error'; }
     }
-    const attempts = row.attempts + 1;
+    // A missing setting is not a send attempt. Keep checking configuration
+    // within the original expiry window without exhausting the HTTP budget.
+    const attempts = row.attempts + (configured ? 1 : 0);
     const state = accepted ? 'automation_accepted' : attempts >= 10 ? 'failed' : 'pending';
     // Retry-After seconds start when the response arrives, not when its fetch
     // began. Slow failures must not consume the provider's requested wait.
     const completedAt = Date.now();
-    const next = completedAt + emailRetryDelay(attempts, retryAfter, completedAt);
-    this.ctx.storage.sql.exec('UPDATE email_outbox SET state=?,attempts=?,next_attempt=?,last_attempt=?,last_result=?,last_http_status=? WHERE id=?',state,attempts,next,now,result,httpStatus,id);
+    const next = completedAt + (configured ? emailRetryDelay(attempts, retryAfter, completedAt) : 15*60000);
+    this.ctx.storage.sql.exec('UPDATE email_outbox SET state=?,attempts=?,next_attempt=?,last_attempt=?,last_result=?,last_http_status=? WHERE id=?',state,attempts,next,configured ? now : row.last_attempt,result,httpStatus,id);
     await this.scheduleEmailAlarm(completedAt);
     return state;
   }
