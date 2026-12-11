@@ -7,7 +7,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {build} from 'esbuild';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 
-test('persisted office alerts survive runtime restarts and actual alarm retries without duplicate saves or accepted sends', {timeout:60000}, async()=>{
+test('persisted office alerts survive configuration loss, runtime restarts and actual alarm retries without duplicate saves or accepted sends', {timeout:60000}, async()=>{
  const bundled=await build({stdin:{resolveDir:process.cwd(),contents:`
   import {ProjectInbox} from './server/project-store.mjs';
   export class TestInbox extends ProjectInbox {
@@ -22,11 +22,11 @@ test('persisted office alerts survive runtime restarts and actual alarm retries 
  const directory=await mkdtemp(join(tmpdir(),'wazoozie-alert-restart-'));
  const received=[];
  let mf;
- const boot=status=>new Miniflare(convertV4MiniflareOptions({
+ const boot=(status,configured=true)=>new Miniflare(convertV4MiniflareOptions({
   name:'office-alert-restart-drill',resourcePersistencePath:directory,
   unsafeInspectDurableObjects:true,modules:true,script:bundled.outputFiles[0].text,
   compatibilityDate:'2026-11-04',
-  bindings:{MIDDLETOWN_ZAPIER_WEBHOOK:'https://hooks.zapier.com/hooks/catch/123/test/'},
+  bindings:configured?{MIDDLETOWN_ZAPIER_WEBHOOK:'https://hooks.zapier.com/hooks/catch/123/test/'}:{},
   durableObjects:{PROJECT_INBOX:{className:'TestInbox',useSQLite:true}},
   // Every outbound request is intercepted; this test cannot notify a real inbox.
   outboundService:async request=>{assert.equal(new URL(request.url).hostname,'hooks.zapier.com');received.push(await request.json());return new Response('{}',{status});}
@@ -37,11 +37,11 @@ test('persisted office alerts survive runtime restarts and actual alarm retries 
     kind,store:ns.get(ns.idFromName(kind)),sql:await mf.unsafeGetDurableObjectStorage('office-alert-restart-drill','TestInbox',{name:kind})
   })));
  };
- const row=async context=>(await context.sql.exec('SELECT id,state,attempts,next_attempt,last_result FROM email_outbox'))[0];
- const waitFor=async(context,state,attempts)=>{
+ const row=async context=>(await context.sql.exec('SELECT id,payload,state,attempts,next_attempt,expires,last_attempt,last_result FROM email_outbox'))[0];
+ const waitFor=async(context,state,attempts,result)=>{
   for(let i=0;i<200;i++){
    const value=await row(context);
-   if(value?.state===state&&value.attempts===attempts)return value;
+   if(value?.state===state&&value.attempts===attempts&&(!result||value.last_result===result))return value;
    await delay(25);
   }
   assert.fail(`${context.kind}: scheduled alarm did not reach ${state} after ${attempts} attempts`);
@@ -56,21 +56,46 @@ test('persisted office alerts survive runtime restarts and actual alarm retries 
   ?context.store.saveBrief(data.brief,'same','client',now)
   :context.store.saveApplication(data.application,'same','client',now);
  try{
+  const original=new Map(),configurationWait=new Map();
   mf=boot(503);
   for(const context of await contexts()){
    assert.equal((await save(context)).status,201);
    assert.equal((await row(context)).attempts,0);
    assert.equal(await context.store.deliveryAlarm(),now+1000);
+   original.set(context.kind,await row(context));
   }
   assert.equal(received.length,0);
   await mf.dispose();mf=undefined;
 
-  // A fresh runtime must reopen both saved data and the pending delivery alarm.
+  // Deploying without the hook must not spend the send budget. Exercise an
+  // actual scheduled alarm, then persist its configuration wait across restart.
+  mf=boot(503,false);
+  for(const context of await contexts()){
+   await context.store.armDue();
+   const pending=await waitFor(context,'pending',0,'configuration_error');
+   assert.equal(pending.last_attempt,null);assert.equal(pending.expires,original.get(context.kind).expires);
+   assert.equal(pending.payload,original.get(context.kind).payload);
+   assert.ok(pending.next_attempt>Date.now());
+   configurationWait.set(context.kind,pending.next_attempt);
+   assert.ok(await context.store.deliveryAlarm());
+  }
+  assert.equal(received.length,0,'configuration checks must never contact the webhook');
+  await mf.dispose();mf=undefined;
+
+  // A fresh runtime with restored configuration must reopen the exact payload,
+  // expiry and retry wait. An identical save cannot bypass that persisted wait.
   mf=boot(503);
   const backoff=new Map();
   for(const context of await contexts()){
    assert.equal((await row(context)).id,data[context.kind].id);
-   assert.equal(await context.store.deliveryAlarm(),now+1000);
+   assert.equal((await row(context)).next_attempt,configurationWait.get(context.kind));
+   assert.equal((await row(context)).expires,original.get(context.kind).expires);
+   assert.equal((await row(context)).payload,original.get(context.kind).payload);
+   assert.equal((await save(context)).status,200);
+   assert.equal(await context.store.deliverBrief(data[context.kind].id),'pending');
+   assert.equal((await row(context)).attempts,0);
+   assert.equal(received.length,backoff.size,'only prior contexts may have attempted delivery');
+   assert.ok(await context.store.deliveryAlarm());
    await context.store.armDue();
    const pending=await waitFor(context,'pending',1);
    assert.equal(pending.last_result,'provider_error');
