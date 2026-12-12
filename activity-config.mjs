@@ -1,6 +1,7 @@
 import {BUSINESSES} from './project-config.mjs';
+import {requestPageContext} from './lead-context.mjs';
 export const CONTACT_ACTIONS = ['call_click', 'booking_click', 'email_draft_click', 'office_email_draft_click', 'website_click', 'pricing_tool_click', 'reported_reply', 'reported_no_reply', 'reported_not_a_fit', 'reported_appointment'];
-export const PAGE_CONTEXTS = ['home', 'planner', 'request', 'help', 'profile', 'service', 'guide', 'other'];
+export const PAGE_CONTEXTS = ['home', 'planner', 'request', 'help', 'profile', 'service', 'guide', 'other', 'pricing', 'quiz', 'field-guide', 'situation-guide', 'ask', 'estimate-check'];
 
 export function validateActivity(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
@@ -11,14 +12,12 @@ export function validateActivity(input) {
 }
 
 export function pageContext(path) {
-  if (path === '/') return 'home';
   if (path === '/start/') return 'planner';
   if (path === '/request/') return 'request';
   if (path === '/help/') return 'help';
-  if (path.startsWith('/businesses/')) return 'profile';
-  if (path.startsWith('/services/')) return 'service';
-  if (path.startsWith('/guides/') || path === '/before-you-approve/') return 'guide';
-  return 'other';
+  if (path === '/before-you-approve/') return 'guide';
+  const context = requestPageContext(path);
+  return PAGE_CONTEXTS.includes(context) ? context : 'other';
 }
 
 // Classify only known business destinations; never retain the URL or its parameters.

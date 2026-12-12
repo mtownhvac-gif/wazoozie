@@ -4,6 +4,25 @@ import {readFileSync} from 'node:fs';
 import {JSDOM} from 'jsdom';
 import {pageContext,contactActivityForURL,validateActivity} from '../activity-config.mjs';
 
+test('published planning pages count explicit handoffs by category without source URLs, queries or form text',()=>{
+ for(const [path,context] of [['pricing-guide','pricing'],['good-call-club','quiz'],['home-tips','field-guide'],['guides/one-room-too-hot-too-cold','situation-guide'],['ask','ask'],['same-job','estimate-check']]){
+  const dom=new JSDOM(readFileSync('dist/'+path+'/index.html','utf8'),{url:'https://wazoozie.com/'+path+'/?private=PRIVATE-SOURCE',runScripts:'outside-only'});
+  try{
+   const w=dom.window,d=w.document,calls=[];
+   assert.ok(d.querySelector('script[src="/assets/contact-activity.js"]'),path);
+   Object.assign(w,{pageContext,contactActivityForURL});w.fetch=(url,options)=>{calls.push({url,options});return Promise.resolve({ok:true});};
+   w.eval(readFileSync('dist/assets/contact-activity.js','utf8').replace(/^import[^\n]+\n/,''));
+   const field=d.createElement('input');field.value='PRIVATE-HOMEOWNER';d.body.append(field);
+   const link=d.createElement('a');link.href='https://www.mtownhvac.com/install-estimate/?private=PRIVATE-DESTINATION';link.innerHTML='<span>Plan my installation</span>';d.body.append(link);
+   d.addEventListener('click',event=>event.preventDefault());assert.equal(calls.length,0);
+   link.querySelector('span').dispatchEvent(new w.MouseEvent('click',{bubbles:true,cancelable:true,button:0}));
+   assert.equal(calls.length,1);assert.equal(calls[0].url,'/api/contact-activity');assert.equal(calls[0].options.referrerPolicy,'no-referrer');
+   const expected={action:'pricing_tool_click',provider:'middletown',context};assert.deepEqual(JSON.parse(calls[0].options.body),expected);assert.deepEqual(validateActivity(expected),expected);
+   assert.doesNotMatch(calls[0].options.body,/PRIVATE|https:|install-estimate|private=/);assert.equal(w.localStorage.length,0);assert.equal(w.sessionStorage.length,0);
+  }finally{dom.window.close();}
+ }
+});
+
 test('request-page direct calls are counted separately without transmitting form values, query strings or URLs',()=>{
   const dom=new JSDOM(readFileSync('dist/request/index.html','utf8'),{
     url:'https://wazoozie.com/request/?intent=comfort&entry=home&private=DO-NOT-SEND',runScripts:'outside-only'
