@@ -14,6 +14,19 @@ test('contact measurement accepts only enumerated, non-personal fields',()=>{
   assert.equal(pageContext('/services/water-heaters/'),'service');
 });
 
+test('useful planning pages have bounded contact categories while existing form categories stay distinct',async()=>{
+ const pages=[['/pricing-guide/','pricing'],['/good-call-club/','quiz'],['/home-tips/','field-guide'],['/guides/one-room-too-hot-too-cold/','situation-guide'],['/ask/','ask'],['/same-job/','estimate-check'],['/home-services/','service'],['/local-stories/','guide'],['/start/','planner'],['/request/','request'],['/help/','help'],['/before-you-approve/','guide'],['/','home']];
+ for(const [path,context] of pages){
+  assert.equal(pageContext(path),context);
+  const data={action:'call_click',provider:'middletown',context};let recorded;
+  const env={PROJECT_INBOX:{getByName(){return {async recordActivity(event){recorded=event;return {status:200};}};}}};
+  const response=await handleIntake(new Request('https://wazoozie.com/api/contact-activity',{method:'POST',headers:{origin:'https://wazoozie.com','content-type':'application/json'},body:JSON.stringify(data)}),env);
+  assert.equal(response.status,200);assert.deepEqual(recorded,data);assert.deepEqual(await response.json(),{counted:true});
+ }
+ assert.equal(pageContext('/unknown/PRIVATE'),'other');
+ for(const context of ['direct','PRIVATE','/pricing-guide/?name=PRIVATE','https://example.invalid/'])assert.equal(validateActivity({action:'call_click',provider:'middletown',context}),null);
+});
+
 test('activity endpoint uses private monthly storage and exposes no results',async()=>{
   let recorded;
   const env={PROJECT_INBOX:{getByName(name){assert.match(name,/^activity:\d{4}-\d{2}$/);return {async recordActivity(...args){recorded=args;return {status:200};}};}}};
