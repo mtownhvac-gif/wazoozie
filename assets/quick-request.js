@@ -9,7 +9,7 @@ const incomingNeighbor = neighborCode(params.get('neighbor'));
 $('request-neighbor').hidden = !incomingNeighbor;
 const startedAt = Date.now(), id = crypto.randomUUID();
 let ready = false, providers = [], pending, pendingMonth, busy = false, complete = false;
-let receiptText = '', savedRequest;
+let receiptText = '', savedRequest, savedNeighborCode = '';
 for (const [value, intent] of Object.entries(INTENTS)) {
   const option = document.createElement('option'); option.value = value; option.textContent = intent.label; service.append(option);
 }
@@ -98,6 +98,8 @@ $('receipt-email').addEventListener('click', event => {
   const data = savedRequest;
   const message = ['WAZOOZIE REQUEST FOLLOW-UP', `Reference: WZ-${data.id.slice(0,8).toUpperCase()}`,
     `Selected business: ${BUSINESSES[data.provider].name}`, `Service: ${INTENTS[data.intent].label}`,
+    `Referral source: ${data.source}`, `Request-link context: ${data.entryContext}`,
+    ...(savedNeighborCode ? [`Neighbor introduction code: ${savedNeighborCode}`, 'Attribution only. The office must verify a qualifying paid referral under the existing terms before any service credit.'] : []),
     `Name: ${data.name}`, `Phone: ${data.phone}`, `Email: ${data.email || 'Not supplied'}`,
     `Location: ${data.town}, ${data.state} ${data.zip}`, `Timing: ${data.timing}`, `Property: ${data.property} / ${data.role}`, '', data.details, '',
     'This request was saved with Wazoozie. Its automatic alert may also arrive. Please match the reference before creating another request.',
@@ -128,6 +130,7 @@ form.addEventListener('submit', async event => {
     }
     if (result?.status !== 'saved' || result.reference !== id || !['automation_accepted','pending','failed','not_sent'].includes(result.providerDelivery)) throw new Error('We could not confirm receipt. Please retry the same request or call directly.');
     savedRequest = pending; complete = true;
+    savedNeighborCode = result.referralAttributed === true ? neighborCode(savedRequest.neighborCode) : '';
     if (savedRequest.neighborCode) {
       $('receipt-neighbor').hidden = false;
       $('receipt-neighbor').textContent = result.referralAttributed === true
