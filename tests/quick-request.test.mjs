@@ -159,6 +159,30 @@ test('an uncertain save never exposes an email draft containing unconfirmed requ
  try{e.complete();e.submit();await tick();assert.equal(e.$('request-receipt').hidden,true);assert.equal(e.$('receipt-email-fallback').hidden,true);const link=e.$('receipt-email');link.addEventListener('click',event=>event.preventDefault());link.click();assert.equal(new URL(link.href).search,'');assert.equal(e.posts().length,1);}finally{e.close();}
 });
 
+test('office fallback drafts retain bounded saved context and only confirmed, opted-in neighbor introductions',async()=>{
+ const code='d'.repeat(32);
+ for(const [confirmation,keep] of [[true,true],[false,true],[undefined,true],['true',true],[true,false]]){
+  const e=await page(async(url,options)=>Response.json(url.includes('capabilities')?{captureReady:true,emailProviders:['middletown']}:{status:'saved',reference:JSON.parse(options.body).id,providerDelivery:'pending',referralAttributed:confirmation}),{search:'?intent=comfort&entry=pricing&ref=partner-ryan&neighbor='+code+'&private=NEVER-COPY'});
+  try{
+   const link=e.$('receipt-email');link.addEventListener('click',event=>event.preventDefault());
+   e.$('request-neighbor-keep').checked=keep;e.complete();e.submit();await tick();
+   assert.equal(new URL(link.href).search,'','a save alone must not prepare or send a draft');
+   e.$('request-neighbor-keep').checked=!keep;e.form.elements.name.value='UNSUBMITTED EDIT';
+   link.click();const draft=new URL(link.href),body=draft.searchParams.get('body');
+   assert.equal(draft.pathname,'wazooziehelp@gmail.com');assert.match(body,/Selected business: Middletown HVAC/);
+   assert.match(body,/Referral source: partner-ryan\n/);assert.match(body,/Request-link context: pricing\n/);
+   if(confirmation===true&&keep){assert.ok(body.includes('Neighbor introduction code: '+code));assert.match(body,/Attribution only.*verify a qualifying paid referral/);}
+   else assert.doesNotMatch(body,/Neighbor introduction code:|d{32}/);
+   assert.match(body,/automatic alert may also arrive/);assert.match(body,/No appointment has been booked/);assert.doesNotMatch(body,/NEVER-COPY|UNSUBMITTED|https:\/\/wazoozie.com\/request/);
+   assert.equal(e.posts().length,1);assert.equal(e.dom.window.localStorage.length,0);assert.equal(e.dom.window.sessionStorage.length,0);
+  }finally{e.close();}
+ }
+ for(const ref of ['unknown','https://example.invalid/private']){
+  const e=await page(undefined,{search:'?intent=comfort&entry=PRIVATE&ref='+encodeURIComponent(ref)});
+  try{e.complete();e.submit();await tick();const link=e.$('receipt-email');link.addEventListener('click',event=>event.preventDefault());link.click();const body=new URL(link.href).searchParams.get('body');assert.match(body,/Referral source: start-page\n/);assert.match(body,/Request-link context: direct\n/);assert.doesNotMatch(body,/unknown|example.invalid\/private|PRIVATE/);}finally{e.close();}
+ }
+});
+
 test('uncertain saves focus an actionable error with the chosen business phone and keep the exact retry',async()=>{
  for(const [intent,provider,tel,name] of [['comfort','middletown','+16105006416','Middletown HVAC'],['electrical','ryan','+14452589962','Ryan Dugan Electric LLC']]){
   let succeed=false;
