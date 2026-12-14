@@ -3,3 +3,7 @@
 .local-proof-contact .eyebrow{color:#dcebd7}.local-proof [id]{scroll-margin-top:155px}
 
 .request-error-call{display:block;box-sizing:border-box;min-height:44px;margin-top:8px;padding:10px 0;font-weight:700;line-height:1.5}
+
+.request-business>div,#receipt-contact>div{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+.request-business a,#receipt-contact a{display:inline-flex;align-items:center;box-sizing:border-box;min-height:44px;max-width:100%;margin:0;padding:8px 12px;border:1px solid #879d92;border-radius:9px;line-height:1.4;text-decoration:none;overflow-wrap:anywhere}
+.request-business a[href^="tel:"],#receipt-contact a[href^="tel:"]{background:#164b41;border-color:#164b41;color:#fff;font-weight:700}
