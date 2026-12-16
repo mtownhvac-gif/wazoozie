@@ -55,6 +55,9 @@ function update() {
 function lock(locked) {
   for (const input of form.querySelectorAll('input,select,textarea')) input.disabled = locked;
 }
+function protectPendingRequest(event) {
+  event.preventDefault(); event.returnValue = '';
+}
 async function requestJSON(url, options = {}, timeout = 12000) {
   const controller = new AbortController(); let timer;
   try {
@@ -120,6 +123,8 @@ form.addEventListener('submit', async event => {
     pending = {...data,...(incomingNeighbor && $('request-neighbor-keep').checked ? {neighborCode:incomingNeighbor} : {}),id,startedAt,provider:INTENTS[data.intent].provider,notifyProvider:true,consent:form.elements.consent.checked,consentVersion:CONSENT_VERSION,equipment:'',source:['partner-ryan','partner-liberator','partner-cooke','neighbor'].includes(params.get('ref'))?params.get('ref'):'start-page',entryContext:entryContext(params.get('entry'))};
     pendingMonth = new Date().toISOString().slice(0,7);
   }
+  // No device storage: warn before navigation can discard the exact safe retry.
+  document.defaultView.addEventListener('beforeunload', protectPendingRequest);
   busy = true; lock(true); form.setAttribute('aria-busy','true'); update();
   try {
     const {response, result} = await requestJSON('/api/project-briefs', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(pending)},20000);
@@ -150,6 +155,9 @@ form.addEventListener('submit', async event => {
     form.hidden = true; $('request-receipt').hidden = false; $('request-receipt').focus(); pending = undefined;
   } catch (exception) {
     showError(`${exception.message}${pending ? ` Reference: WZ-${id.slice(0,8).toUpperCase()}.` : ''}`);
-  } finally { busy = false; form.removeAttribute('aria-busy'); update(); }
+  } finally {
+    if (!pending) document.defaultView.removeEventListener('beforeunload', protectPendingRequest);
+    busy = false; form.removeAttribute('aria-busy'); update();
+  }
 });
 update(); check();

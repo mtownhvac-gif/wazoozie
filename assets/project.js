@@ -30,6 +30,9 @@ let pendingMonth;
 let availabilityCheck = 0;
 let checkingAvailability = false;
 const lockedControls = new Map();
+function protectPendingRequest(event) {
+  event.preventDefault(); event.returnValue = '';
+}
 function lockRequest(locked) {
   if (locked && !lockedControls.size) {
     // Keep call, copy and download available while protecting the exact request
@@ -290,6 +293,8 @@ form.addEventListener('submit', async event => {
   const data = pendingRequest || values();
   if (!pendingRequest) pendingMonth = new Date().toISOString().slice(0,7);
   pendingRequest = data;
+  // No device storage: warn before navigation can discard the exact safe retry.
+  document.defaultView.addEventListener('beforeunload', protectPendingRequest);
   saving = true; lockRequest(true); form.setAttribute('aria-busy','true');
   $('#projectSave').disabled = true; emailChoice();
   try {
@@ -319,8 +324,11 @@ form.addEventListener('submit', async event => {
     receiptTracking(document,$('#projectReceipt'),{intent:data.intent,delivery:deliveryStatus});
     $('#projectReceipt').focus();
   } catch (failure) {
-    error(pendingRequest ? 'We could not confirm whether your request was saved. Your details are still here and held unchanged for a safe retry. Choose “Retry the same request” or call the business directly. Do not start another brief for the same request.' : failure.message || 'We could not confirm the save. Your next step is to retry or call directly.');
-  } finally { saving = false; form.removeAttribute('aria-busy'); $('#projectSave').disabled = !captureReady; emailChoice(); }
+    error(pendingRequest ? 'We could not confirm whether your request was saved. Your details are still here and held unchanged for a safe retry. Choose “Retry the same request” or call the business directly. Do not start another brief for the same request. Reference: WZ-' + id.slice(0,8).toUpperCase() + '.' : failure.message || 'We could not confirm the save. Your next step is to retry or call directly.');
+  } finally {
+    if (!pendingRequest) document.defaultView.removeEventListener('beforeunload', protectPendingRequest);
+    saving = false; form.removeAttribute('aria-busy'); $('#projectSave').disabled = !captureReady; emailChoice();
+  }
 });
 function directActions(provider, compact = false) {
   const actions = make('div', '', 'project-actions');
