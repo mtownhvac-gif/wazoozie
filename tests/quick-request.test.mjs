@@ -202,3 +202,32 @@ test('definite validation errors offer the selected contact without taking away 
  const e=await page(async url=>url.includes('capabilities')?Response.json({captureReady:true,emailProviders:['middletown']}):Response.json({error:'Check your phone number.'},{status:400}));
  try{e.complete();e.submit();await tick();assert.equal(e.d.activeElement,e.$('request-error'));assert.match(e.$('request-error').textContent,/Check your phone number/);assert.ok(e.$('request-error').querySelector('a[href="tel:+16105006416"]'));assert.equal(e.form.elements.phone.disabled,false);assert.equal(e.$('request-receipt').hidden,true);assert.equal(e.posts().length,1);}finally{e.close();}
 });
+
+
+test('navigation protection exists only while the exact request awaits confirmation, without device storage or automatic sends',async()=>{
+ let mode=400;
+ const e=await page(async(url,options)=>{
+  if(url.includes('capabilities'))return Response.json({captureReady:true,emailProviders:['middletown']});
+  if(mode==='wait')return new Promise(()=>{});
+  if(mode==='incomplete')return Response.json({status:'saved',reference:'wrong-reference',providerDelivery:'pending'});
+  if(mode==='saved')return Response.json({status:'saved',reference:JSON.parse(options.body).id,providerDelivery:'pending'});
+  return Response.json({error:'Synthetic definite rejection'},{status:mode});
+ });
+ const leaving=()=>{const event=new e.dom.window.Event('beforeunload',{cancelable:true});e.dom.window.dispatchEvent(event);return event.defaultPrevented;};
+ try{
+  assert.equal(leaving(),false,'browsing must not trigger a leave-page warning');
+  e.complete();
+  for(const status of [400,422,429]){
+   mode=status;e.submit();assert.equal(leaving(),true,'protect a request while its POST is unresolved');await tick();
+   assert.equal(leaving(),false,'definite rejection must remove the warning');
+  }
+  mode='wait';e.submit();await tick();assert.equal(leaving(),true);
+  e.expire(20000);await tick();assert.equal(leaving(),true,'a timeout must retain the warning and frozen retry');
+  const attempts=e.posts().length,body=e.posts().at(-1).options.body;
+  leaving();await tick();assert.equal(e.posts().length,attempts,'leaving must never trigger another POST');
+  for(const failure of [503,409,'incomplete']){mode=failure;e.submit();await tick();assert.equal(leaving(),true);assert.equal(e.posts().at(-1).options.body,body);}
+  mode='saved';e.submit();await tick();assert.equal(e.posts().at(-1).options.body,body);
+  assert.equal(e.$('request-receipt').hidden,false);assert.equal(leaving(),false,'a matching saved receipt must remove the warning');
+  assert.equal(e.dom.window.localStorage.length,0);assert.equal(e.dom.window.sessionStorage.length,0);
+ }finally{e.close();}
+});
