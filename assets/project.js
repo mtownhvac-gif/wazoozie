@@ -307,11 +307,14 @@ form.addEventListener('submit', async event => {
       throw new Error(result?.error || 'We could not confirm that your brief was saved. Retry or call the business directly.');
     }
     if (result?.status !== 'saved' || result.reference !== id || !['automation_accepted','pending','failed','not_sent'].includes(result.providerDelivery)) throw new Error('The save response was incomplete.');
-    submitted = data; pendingRequest = undefined;
+    // Saved copies must reflect server-confirmed attribution, not the incoming link.
+    const {neighborCode: requestedNeighbor, ...saved} = data;
+    submitted = result.referralAttributed === true && requestedNeighbor ? {...saved, neighborCode: requestedNeighbor} : saved;
+    pendingRequest = undefined;
     deliveryStatus = result.providerDelivery;
     $('#receiptDelivery').textContent = deliveryStatus === 'automation_accepted' ? 'Saved privately. The email service accepted your request for Wazoozie Help to review and forward. Inbox delivery is not confirmed, and no appointment has been booked.' : deliveryStatus === 'pending' ? 'Saved privately. Your email request is waiting for retry. Call the business directly if you need help soon; no appointment has been booked.' : deliveryStatus === 'failed' ? 'Saved privately, but automatic email could not be confirmed. Please call the business directly.' : 'Saved privately with Wazoozie. The business has not been notified, and no appointment has been booked.';
     document.querySelector('#neighborCredit').hidden=true;
-    if(data.neighborCode) document.querySelector('#receiptNeighborStatus').textContent=result.referralAttributed ? 'Your neighbor introduction was attached to this request. Any service credit still requires office verification of a qualifying paid job.' : 'Your project was saved, but this neighbor link could not be credited. It may have expired.';
+    if(data.neighborCode) document.querySelector('#receiptNeighborStatus').textContent=result.referralAttributed === true ? 'Your neighbor introduction was attached to this request. Any service credit still requires office verification of a qualifying paid job.' : 'Your project was saved, but this neighbor introduction could not be confirmed. It may have expired. Ask the office before assuming any credit.';
     const dock=$('#projectConnectionDock');if(dock)dock.hidden=true;
     form.hidden = true;
     $('#projectReceipt').hidden = false;
@@ -320,7 +323,7 @@ form.addEventListener('submit', async event => {
     $('#receiptActions').append(businessLink(`Call ${provider.phone}`, `tel:${provider.tel}`, 'btn primary'));
     if (provider.booking) $('#receiptActions').append(businessLink('Book online with Middletown ↗', provider.booking, 'btn outline'));
     $('#projectQuickConnect').hidden = true;
-    $('#receiptShare').replaceChildren(shareActions(data, true));
+    $('#receiptShare').replaceChildren(shareActions(submitted, true));
     receiptTracking(document,$('#projectReceipt'),{intent:data.intent,delivery:deliveryStatus});
     $('#projectReceipt').focus();
   } catch (failure) {

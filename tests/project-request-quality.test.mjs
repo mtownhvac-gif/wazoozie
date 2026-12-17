@@ -4,8 +4,8 @@ import {readFileSync} from 'node:fs';
 import {JSDOM} from 'jsdom';
 let sequence=0;
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
-async function page(fetcher=async (url,options)=>Response.json(url.includes('capabilities')?{captureReady:true,emailProviders:['middletown']}:{reference:JSON.parse(options.body).id,status:'saved',providerDelivery:'automation_accepted'})) {
-  const dom=new JSDOM(readFileSync('dist/start/index.html','utf8'),{url:'https://wazoozie.com/start/?intent=comfort'}),d=dom.window.document;
+async function page(fetcher=async (url,options)=>Response.json(url.includes('capabilities')?{captureReady:true,emailProviders:['middletown']}:{reference:JSON.parse(options.body).id,status:'saved',providerDelivery:'automation_accepted'}),search='?intent=comfort') {
+  const dom=new JSDOM(readFileSync('dist/start/index.html','utf8'),{url:'https://wazoozie.com/start/'+search}),d=dom.window.document;
   const previous=new Map(),requests=[],timers=new Map();
   for(const name of ['document','location','history','navigator','FormData','sessionStorage']){
     previous.set(name,Object.getOwnPropertyDescriptor(globalThis,name));
@@ -178,4 +178,33 @@ test('navigation protection exists only while the exact request awaits confirmat
   assert.equal(e.$('projectReceipt').hidden,false);assert.equal(leaving(),false,'a matching saved receipt must remove the warning');
   assert.equal(e.dom.window.localStorage.length,0);assert.equal(e.dom.window.sessionStorage.length,0);
  }finally{e.close();}
+});
+
+
+test('saved planner receipts, email drafts, copies and downloads include only explicitly confirmed, opted-in neighbor attribution',async()=>{
+ const code='e'.repeat(32);
+ for(const [confirmation,keep] of [[true,true],[false,true],[undefined,true],['true',true],[1,true],[true,false]]){
+  const e=await page(async(url,options)=>Response.json(url.includes('capabilities')?{captureReady:true,emailProviders:['middletown']}:{reference:JSON.parse(options.body).id,status:'saved',providerDelivery:'pending',referralAttributed:confirmation}),'?intent=comfort&neighbor='+code);
+  let copied,downloaded;const originalCreate=URL.createObjectURL,originalRevoke=URL.revokeObjectURL;
+  try{
+   Object.defineProperty(e.dom.window.navigator,'clipboard',{value:{async writeText(text){copied=text;}},configurable:true});
+   URL.createObjectURL=blob=>{downloaded=blob;return 'blob:synthetic';};URL.revokeObjectURL=()=>{};
+   e.d.addEventListener('click',event=>{if(event.target.closest('a'))event.preventDefault();});
+   e.$('keepNeighborCredit').checked=keep;e.review();e.complete();e.submit();await tick();
+   const input=JSON.parse(e.posts()[0].options.body);assert.equal(input.neighborCode,keep?code:undefined);assert.equal(input.provider,'middletown');
+   const confirmed=confirmation===true&&keep;
+   if(keep)assert.match(e.$('receiptNeighborStatus').textContent,confirmed?/was attached.*requires office verification/:/could not be confirmed/);
+   e.$('keepNeighborCredit').checked=!keep;e.form.elements.name.value='UNSUBMITTED EDIT';
+   const draft=new URL(e.$('receiptShare').querySelector('a[href^="mailto:"]').href);
+   assert.equal(draft.pathname,'wazooziehelp@gmail.com');
+   [...e.$('receiptShare').querySelectorAll('button')].find(b=>b.textContent==='Copy my brief').click();await tick();
+   e.$('downloadBrief').click();const file=await downloaded.text();
+   for(const text of [draft.searchParams.get('body'),copied,file]){
+    assert.equal(text.includes(code),confirmed);assert.match(text,/No appointment has been booked/);
+    assert.ok(text.includes('WZ-'+input.id.slice(0,8).toUpperCase()));assert.doesNotMatch(text,/UNSUBMITTED EDIT/);
+    if(confirmed)assert.match(text,/service credit requires office verification/);
+   }
+   assert.equal(e.posts().length,1);assert.equal(e.dom.window.localStorage.length,0);assert.equal(e.dom.window.sessionStorage.length,0);
+  }finally{URL.createObjectURL=originalCreate;URL.revokeObjectURL=originalRevoke;e.close();}
+ }
 });
