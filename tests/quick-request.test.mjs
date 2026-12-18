@@ -231,3 +231,39 @@ test('navigation protection exists only while the exact request awaits confirmat
   assert.equal(e.dom.window.localStorage.length,0);assert.equal(e.dom.window.sessionStorage.length,0);
  }finally{e.close();}
 });
+
+
+test('invalid callback details are corrected in place before any POST, including fields inside collapsed optional details',async()=>{
+ for(const [name,value,message] of [
+  ['phone','202-555-010','10 to 15 digits'],['phone','1234567890123456','10 to 15 digits'],
+  ['phone','call me','10 to 15 digits'],['name','  ','your name'],['town',' M ','your town'],
+  ['details','               ','at least 15 characters'],['details','short','at least 15 characters'],
+  ['email','synthetic@example','complete email address']
+ ]){
+  const e=await page();try{
+   e.complete();const field=e.form.elements[name];field.value=value;e.submit();await tick();
+   assert.equal(e.posts().length,0,name);assert.equal(field.validity.customError,true);assert.ok(field.validationMessage.includes(message));
+   assert.equal(e.d.activeElement,field);assert.equal(field.disabled,false);assert.equal(e.$('request-receipt').hidden,true);
+   if(name==='email')assert.equal(field.closest('details').open,true);
+   assert.ok(e.$('request-business').querySelector('a[href="tel:+16105006416"]'));
+   assert.equal(e.$('request-send').disabled,false);
+   const corrected={phone:'(202) 555-0100',name:'Synthetic Test',town:'Media',details:'Synthetic test: the heating needs attention.',email:'synthetic@example.invalid'}[name];
+   field.value=corrected;field.dispatchEvent(new e.dom.window.Event('input',{bubbles:true}));assert.equal(field.validity.customError,false);
+   // Use a real button click so a stale custom error cannot silently block a corrected request.
+   e.$('request-send').click();await tick();assert.equal(e.posts().length,1);assert.equal(validateBrief(JSON.parse(e.posts()[0].options.body)).error,undefined);
+   assert.equal(e.$('request-receipt').hidden,false);assert.equal(e.dom.window.localStorage.length,0);assert.equal(e.dom.window.sessionStorage.length,0);
+  }finally{e.close();}
+ }
+});
+
+test('supported phone formatting remains unchanged in the selected-business request and uncertain retries',async()=>{
+ for(const phone of ['2025550100','(202) 555-0100','+1 202 555 0100','+44 20 7946 0958']){
+  let succeed=false;const e=await page(async(url,options)=>url.includes('capabilities')?Response.json({captureReady:true,emailProviders:['middletown']}):succeed?Response.json({status:'saved',reference:JSON.parse(options.body).id,providerDelivery:'pending'}):Response.json({error:'Synthetic uncertain save'},{status:503}));
+  try{
+   e.complete();e.form.elements.phone.value=phone;e.$('request-send').click();await tick();assert.equal(e.posts().length,1);
+   const data=JSON.parse(e.posts()[0].options.body);assert.equal(data.phone,phone);assert.equal(data.provider,'middletown');assert.equal(validateBrief(data).error,undefined);
+   e.form.elements.phone.value='Unsubmitted edit';succeed=true;e.$('request-send').click();await tick();
+   assert.equal(e.posts().length,2);assert.equal(e.posts()[0].options.body,e.posts()[1].options.body);assert.equal(e.$('request-receipt').hidden,false);
+  }finally{e.close();}
+ }
+});

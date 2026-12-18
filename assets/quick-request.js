@@ -55,6 +55,23 @@ function update() {
 function lock(locked) {
   for (const input of form.querySelectorAll('input,select,textarea')) input.disabled = locked;
 }
+function validateRequest() {
+  // Match the server's trimmed minimums before sending contact details.
+  for (const [name, minimum, message] of [
+    ['name', 2, 'Enter your name (at least 2 characters).'],
+    ['town', 2, 'Enter your town (at least 2 characters).'],
+    ['details', 15, 'Describe the job in at least 15 characters.']
+  ]) form.elements[name].setCustomValidity(form.elements[name].value.trim().length < minimum ? message : '');
+  const phone = form.elements.phone, email = form.elements.email;
+  phone.setCustomValidity(/^\d{10,15}$/.test(phone.value.replace(/\D/g, '')) ? '' : 'Enter a phone number with 10 to 15 digits.');
+  email.setCustomValidity(!email.value.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim()) ? '' : 'Enter a complete email address, or leave it blank.');
+  if (form.reportValidity()) return true;
+  form.querySelector(':invalid')?.focus();
+  return false;
+}
+// Reveal optional fields before native validation tries to focus them.
+form.addEventListener('invalid', event => event.target.closest('details')?.setAttribute('open', ''), true);
+form.addEventListener('input', event => event.target.setCustomValidity?.(''));
 function protectPendingRequest(event) {
   event.preventDefault(); event.returnValue = '';
 }
@@ -112,7 +129,7 @@ $('receipt-email').addEventListener('click', event => {
 });
 form.addEventListener('submit', async event => {
   event.preventDefault();
-  if (busy || complete || (!pending && (!ready || !providers.includes(INTENTS[service.value]?.provider) || !form.reportValidity()))) return;
+  if (busy || complete || (!pending && (!ready || !providers.includes(INTENTS[service.value]?.provider) || !validateRequest()))) return;
   const error = $('request-error'); error.hidden = true;
   if (pending && pendingMonth !== new Date().toISOString().slice(0,7)) {
     showError(`Please call the business with reference WZ-${id.slice(0,8).toUpperCase()} to check receipt before starting another request.`); return;
