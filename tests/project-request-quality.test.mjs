@@ -208,3 +208,27 @@ test('saved planner receipts, email drafts, copies and downloads include only ex
   }finally{URL.createObjectURL=originalCreate;URL.revokeObjectURL=originalRevoke;e.close();}
  }
 });
+
+
+test('manual planner follow-ups identify the saved reference and prevent confusion with a new inquiry',async()=>{
+ for(const [delivery,notify] of [['automation_accepted',true],['pending',true],['failed',true],['not_sent',true],['not_sent',false]]){
+  const e=await page(async(url,options)=>Response.json(url.includes('capabilities')?{captureReady:true,emailProviders:notify?['middletown']:[]}:{status:'saved',reference:JSON.parse(options.body).id,providerDelivery:delivery}));
+  try{
+   e.review();e.complete();e.form.elements.name.value='Synthetic original homeowner';
+   e.form.elements.name.dispatchEvent(new e.dom.window.Event('input',{bubbles:true}));
+   const draftBefore=new URL(e.$('reviewConnections').querySelector('a[href^="mailto:"]').href);
+   assert.equal(draftBefore.pathname,'wazooziehelp@gmail.com');assert.match(draftBefore.searchParams.get('subject'),/project inquiry WZ-[A-F0-9]{8}/);
+   assert.match(draftBefore.searchParams.get('body'),/Prepared in the homeowner/);assert.doesNotMatch(draftBefore.searchParams.get('body'),/OFFICE FOLLOW-UP|automatic alert may also arrive|Saved with Wazoozie/);
+   assert.equal(e.posts().length,0);
+   e.submit();await tick();assert.equal(e.$('projectReceipt').hidden,false);
+   const data=JSON.parse(e.posts()[0].options.body),reference='WZ-'+data.id.slice(0,8).toUpperCase();assert.equal(data.notifyProvider,notify);
+   e.form.elements.name.value='UNSUBMITTED EDIT';
+   const draft=new URL(e.$('receiptShare').querySelector('a[href^="mailto:"]').href),body=draft.searchParams.get('body');
+   assert.equal(draft.pathname,'wazooziehelp@gmail.com');assert.ok(draft.searchParams.get('subject').includes('request follow-up '+reference));
+   assert.ok(body.includes('Reference: '+reference));assert.match(body,/Match this reference to the saved request before creating another record/);
+   assert.equal(body.includes('automatic alert may also arrive'),notify&&delivery!=='not_sent');assert.match(body,/Synthetic original homeowner/);assert.doesNotMatch(body,/UNSUBMITTED EDIT/);
+   assert.match(body,/No appointment has been booked/);assert.match(e.$('receiptShare').textContent,/Keep the same reference/);
+   assert.equal(e.posts().length,1);assert.equal(e.dom.window.localStorage.length,0);assert.equal(e.dom.window.sessionStorage.length,0);
+  }finally{e.close();}
+ }
+});
