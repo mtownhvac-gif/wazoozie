@@ -280,7 +280,9 @@ async function checkAvailability() {
 checkAvailability();
 $('#retryCapture').addEventListener('click', checkAvailability);
 function briefText(data, saved = true) {
-  return ['WAZOOZIE · YOUR PROJECT BRIEF', `Reference: WZ-${id.slice(0, 8).toUpperCase()}`, '', `Business: ${BUSINESSES[data.provider].name}`, `Phone: ${BUSINESSES[data.provider].phone}`, ...(data.neighborCode && data.provider === 'middletown' ? [`Wazoozie referral: https://wazoozie.com/start/?neighbor=${data.neighborCode}`, 'Please record this introduction before booking. Any referral service credit requires office verification of the qualifying paid job.'] : []), `Service: ${INTENTS[data.intent].label}`, `Location: ${data.town}, ${data.state} ${data.zip}`, `Timing: ${data.timing}`, `Property: ${data.property} / ${data.role}`, `Equipment / project type: ${data.equipment || 'Not specified'}`, '', data.details, '', `Name: ${data.name}`, `Phone: ${data.phone}`, `Email: ${data.email || 'Not supplied'}`, '', saved ? `Saved with Wazoozie. ${deliveryStatus === 'automation_accepted' ? 'The email service accepted the request for Wazoozie Help to review and forward; inbox delivery is not confirmed.' : deliveryStatus === 'pending' ? 'Email request queued for retry; call if you need help.' : 'No automatic email has been confirmed.'} No appointment has been booked.` : 'Prepared in the homeowner’s browser. No appointment has been booked. Please confirm coverage, timing and any diagnostic charge.'].join('\n');
+  const followUp = saved ? ['', 'OFFICE FOLLOW-UP: Match this reference to the saved request before creating another record.'] : [];
+  if (saved && data.notifyProvider && deliveryStatus !== 'not_sent') followUp.push('An automatic alert may also arrive. This is a follow-up to the same request.');
+  return ['WAZOOZIE · YOUR PROJECT BRIEF', `Reference: WZ-${id.slice(0, 8).toUpperCase()}`, '', `Business: ${BUSINESSES[data.provider].name}`, `Phone: ${BUSINESSES[data.provider].phone}`, ...(data.neighborCode && data.provider === 'middletown' ? [`Wazoozie referral: https://wazoozie.com/start/?neighbor=${data.neighborCode}`, 'Please record this introduction before booking. Any referral service credit requires office verification of the qualifying paid job.'] : []), `Service: ${INTENTS[data.intent].label}`, `Location: ${data.town}, ${data.state} ${data.zip}`, `Timing: ${data.timing}`, `Property: ${data.property} / ${data.role}`, `Equipment / project type: ${data.equipment || 'Not specified'}`, '', data.details, '', `Name: ${data.name}`, `Phone: ${data.phone}`, `Email: ${data.email || 'Not supplied'}`, ...followUp, '', saved ? `Saved with Wazoozie. ${deliveryStatus === 'automation_accepted' ? 'The email service accepted the request for Wazoozie Help to review and forward; inbox delivery is not confirmed.' : deliveryStatus === 'pending' ? 'Email request queued for retry; call if you need help.' : 'No automatic email has been confirmed.'} No appointment has been booked.` : 'Prepared in the homeowner’s browser. No appointment has been booked. Please confirm coverage, timing and any diagnostic charge.'].join('\n');
 }
 form.addEventListener('submit', async event => {
   event.preventDefault();
@@ -350,9 +352,9 @@ function shareActions(data, saved) {
   const container = make('div');
   const actions = make('div', '', 'project-actions');
   if (provider.email) {
-    const subject = `Wazoozie project inquiry · ${INTENTS[data.intent].label}`;
+    const subject = `Wazoozie ${saved ? 'request follow-up' : 'project inquiry'} WZ-${id.slice(0,8).toUpperCase()} · ${INTENTS[data.intent].label}`;
     actions.append(businessLink(`Email my brief to Wazoozie Help ↗`, `mailto:${provider.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(briefText(data, saved))}`, 'btn primary'));
-    container.append(make('p', `Your email draft is addressed only to ${provider.email}. You must send it yourself. Wazoozie reviews your request and forwards it to the appropriate business. If your email app does not open, copy or download your brief.`, 'project-muted'));
+    container.append(make('p', `Your email draft is addressed only to ${provider.email}. You must send it yourself. Wazoozie reviews your request and forwards it to the appropriate business. If your email app does not open, copy or download your brief.${saved ? ' Keep the same reference when following up so the office can match your saved request.' : ''}`, 'project-muted'));
   }
   const copy = make('button', 'Copy my brief', 'btn outline');
   copy.type = 'button';
