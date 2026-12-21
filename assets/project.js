@@ -292,6 +292,7 @@ form.addEventListener('submit', async event => {
   if (pendingRequest && pendingMonth !== new Date().toISOString().slice(0,7)) return error('This request can no longer be safely retried here. Contact Wazoozie Help with reference WZ-' + id.slice(0,8).toUpperCase() + ' to confirm receipt before starting another brief.');
   if (!pendingRequest && !validateStep(3, true)) return;
   error();
+  const retrying = Boolean(pendingRequest);
   const data = pendingRequest || values();
   if (!pendingRequest) pendingMonth = new Date().toISOString().slice(0,7);
   pendingRequest = data;
@@ -302,10 +303,9 @@ form.addEventListener('submit', async event => {
   try {
     const {response, result} = await requestJSON('/api/project-briefs', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)}, 20000);
     if (!response.ok) {
-      // A definite validation/rate-limit rejection is editable. Network failures,
-      // 5xx and malformed replies may follow a successful save, so retain the
-      // same reference and payload for a user-triggered retry.
-      if ([400,422,429].includes(response.status)) { pendingRequest = undefined; lockRequest(false); }
+      // Only a first-attempt rejection rules out a save. A rejection on a
+      // retry cannot disprove an earlier commit, so keep that payload locked.
+      if (!retrying && [400,422,429].includes(response.status)) { pendingRequest = undefined; lockRequest(false); }
       throw new Error(result?.error || 'We could not confirm that your brief was saved. Retry or call the business directly.');
     }
     if (result?.status !== 'saved' || result.reference !== id || !['automation_accepted','pending','failed','not_sent'].includes(result.providerDelivery)) throw new Error('The save response was incomplete.');
