@@ -173,7 +173,7 @@ test('navigation protection exists only while the exact request awaits confirmat
   const attempts=e.posts().length,body=e.posts().at(-1).options.body;
   assert.ok(e.$('projectError').textContent.includes('WZ-'+JSON.parse(body).id.slice(0,8).toUpperCase()));
   leaving();await tick();assert.equal(e.posts().length,attempts,'leaving must never trigger another POST');
-  for(const failure of [503,409,'incomplete']){mode=failure;e.submit();await tick();assert.equal(leaving(),true);assert.equal(e.posts().at(-1).options.body,body);}
+  for(const failure of [503,409,'incomplete',400,422,429]){mode=failure;e.submit();await tick();assert.equal(leaving(),true);assert.equal(e.posts().at(-1).options.body,body);}
   mode='saved';e.submit();await tick();assert.equal(e.posts().at(-1).options.body,body);
   assert.equal(e.$('projectReceipt').hidden,false);assert.equal(leaving(),false,'a matching saved receipt must remove the warning');
   assert.equal(e.dom.window.localStorage.length,0);assert.equal(e.dom.window.sessionStorage.length,0);
@@ -229,6 +229,35 @@ test('manual planner follow-ups identify the saved reference and prevent confusi
    assert.equal(body.includes('automatic alert may also arrive'),notify&&delivery!=='not_sent');assert.match(body,/Synthetic original homeowner/);assert.doesNotMatch(body,/UNSUBMITTED EDIT/);
    assert.match(body,/No appointment has been booked/);assert.match(e.$('receiptShare').textContent,/Keep the same reference/);
    assert.equal(e.posts().length,1);assert.equal(e.dom.window.localStorage.length,0);assert.equal(e.dom.window.sessionStorage.length,0);
+  }finally{e.close();}
+ }
+});
+
+
+test('a later rejection cannot unlock an earlier uncertain save or change its retry payload',async()=>{
+ for(const rejection of [400,422,429]){
+  let attempt=0;const e=await page(async(url,options)=>{
+   if(url.includes('capabilities'))return Response.json({captureReady:true,emailProviders:['middletown']});
+   attempt++;
+   if(attempt===1)return Response.json({error:'Synthetic uncertain save'},{status:503});
+   if(attempt===2)return Response.json({error:'Please reopen the form and try again.'},{status:rejection});
+   return Response.json({status:'saved',reference:JSON.parse(options.body).id,providerDelivery:'pending'});
+  });
+  try{
+   e.review();e.complete();e.submit();await tick();const original=e.posts()[0].options.body;
+   assert.equal(e.form.elements.name.disabled,true);e.submit();await tick();
+   assert.equal(e.posts().length,2);assert.equal(e.posts()[1].options.body,original);
+   assert.equal(e.form.elements.name.disabled,true,'a retry rejection must not unlock an uncertain original');
+   assert.equal(e.form.elements.details.disabled,true);
+   assert.doesNotMatch(e.$('projectError').textContent,/Please reopen/);
+   assert.ok(e.$('projectError').textContent.includes('WZ-'+JSON.parse(original).id.slice(0,8).toUpperCase()));
+   assert.equal(e.$('projectReceipt').hidden,true);
+   const leaving=new e.dom.window.Event('beforeunload',{cancelable:true});e.dom.window.dispatchEvent(leaving);assert.equal(leaving.defaultPrevented,true);
+   // Programmatic edits cannot replace the frozen request during the next retry.
+   e.form.elements.name.value='UNSUBMITTED EDIT';e.form.elements.details.value='Different unsubmitted project.';
+   e.submit();await tick();assert.equal(e.posts().length,3);assert.equal(e.posts()[2].options.body,original);
+   assert.equal(e.$('projectReceipt').hidden,false);
+   assert.equal(e.dom.window.localStorage.length,0);assert.equal(e.dom.window.sessionStorage.length,0);
   }finally{e.close();}
  }
 });

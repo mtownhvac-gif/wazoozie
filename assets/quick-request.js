@@ -134,6 +134,7 @@ form.addEventListener('submit', async event => {
   if (pending && pendingMonth !== new Date().toISOString().slice(0,7)) {
     showError(`Please call the business with reference WZ-${id.slice(0,8).toUpperCase()} to check receipt before starting another request.`); return;
   }
+  const retrying = Boolean(pending);
   if (!pending) {
     if (Date.now() - startedAt < 2100) {showError('Please take a moment to review your details, then send.'); return;}
     const data = Object.fromEntries(new FormData(form));
@@ -146,8 +147,11 @@ form.addEventListener('submit', async event => {
   try {
     const {response, result} = await requestJSON('/api/project-briefs', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(pending)},20000);
     if (!response.ok) {
-      // A conflict or uncertain response must retain the exact payload and ID.
-      if ([400,422,429].includes(response.status)) { pending = undefined; lock(false); }
+      // A retry rejection cannot rule out an earlier committed save.
+      if ([400,422,429].includes(response.status)) {
+        if (retrying) throw new Error('We could not confirm the original request. Keep this reference and call the business before starting another request.');
+        pending = undefined; lock(false);
+      }
       throw new Error(result?.error || 'We could not confirm receipt. Please retry or call directly.');
     }
     if (result?.status !== 'saved' || result.reference !== id || !['automation_accepted','pending','failed','not_sent'].includes(result.providerDelivery)) throw new Error('We could not confirm receipt. Please retry the same request or call directly.');
