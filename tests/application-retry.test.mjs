@@ -59,3 +59,43 @@ test('a stalled availability check times out and can be explicitly checked again
  let calls=0;const e=await page(async()=>++calls===1?new Promise(()=>{}):capability());
  try{assert.equal(e.$('submitApplication').disabled,true);e.expire(12000);await tick();assert.equal(e.$('retryApplication').hidden,false);e.$('retryApplication').click();await tick();assert.equal(e.$('submitApplication').disabled,false);assert.equal(e.posts().length,0);}finally{e.close();}
 });
+
+
+test('a later application rejection cannot discard an earlier uncertain save or change its office follow-up',async()=>{
+ for(const uncertainty of ['server','timeout'])for(const rejection of [400,422,429]){
+  let attempt=0;const e=await page(async(url,options)=>{
+   if(url.includes('capabilities'))return capability();attempt++;
+   if(attempt===1)return uncertainty==='timeout'?new Promise(()=>{}):Response.json({error:'Synthetic uncertain save'},{status:503});
+   if(attempt===2)return Response.json({error:'Please reopen the application.'},{status:rejection});
+   return Response.json(receipt(options));
+  });
+  try{
+   e.fill();e.submit();await tick();if(uncertainty==='timeout'){e.expire(20000);await tick();}
+   const original=e.posts()[0].options.body,data=JSON.parse(original);assert.equal(e.form.elements.businessName.disabled,true);
+   e.submit();await tick();assert.equal(e.posts().length,2);assert.equal(e.posts()[1].options.body,original);
+   assert.equal(e.form.elements.businessName.disabled,true,'a retry rejection must not unlock an uncertain application');
+   assert.equal(e.form.elements.phone.disabled,true);assert.equal(e.$('applicationReceipt').hidden,true);
+   assert.match(e.$('submitApplication').textContent,/Retry the same application/);assert.equal(e.$('submitApplication').disabled,false);
+   assert.doesNotMatch(e.$('applicationError').textContent,/Please reopen/);
+   assert.ok(e.$('applicationError').textContent.includes('WZ-B-'+data.id.slice(0,8).toUpperCase()));
+   e.form.elements.businessName.value='UNSUBMITTED EDIT';e.form.elements.phone.value='202-555-0199';
+   e.submit();await tick();assert.equal(e.posts().length,3);assert.equal(e.posts()[2].options.body,original);
+   assert.equal(e.$('applicationReceipt').hidden,false);
+   const draft=e.$('applicationReceipt').querySelector('a.btn.primary');draft.addEventListener('click',event=>event.preventDefault());draft.click();
+   const url=new URL(draft.href),body=url.searchParams.get('body');assert.equal(url.pathname,'wazooziehelp@gmail.com');
+   assert.match(body,/businessName: Synthetic business/);assert.match(body,/phone: 202-555-0100/);assert.doesNotMatch(body,/UNSUBMITTED EDIT|202-555-0199/);
+   assert.match(e.$('applicationReceipt').textContent,/review|published/);assert.equal(e.dom.window.localStorage.length,0);assert.equal(e.dom.window.sessionStorage.length,0);
+  }finally{e.close();}
+ }
+});
+
+test('first-attempt application rejections still allow corrections before a new save attempt',async()=>{
+ for(const rejection of [400,422,429]){
+  let attempt=0;const e=await page(async(url,options)=>url.includes('capabilities')?capability():++attempt===1?Response.json({error:'Synthetic first-attempt rejection'},{status:rejection}):Response.json(receipt(options)));
+  try{
+   e.fill();e.submit();await tick();assert.equal(e.form.elements.phone.disabled,false);assert.equal(e.$('applicationReceipt').hidden,true);
+   e.form.elements.phone.value='202-555-0101';e.submit();await tick();assert.equal(e.posts().length,2);
+   assert.equal(JSON.parse(e.posts()[1].options.body).phone,'202-555-0101');assert.equal(e.$('applicationReceipt').hidden,false);
+  }finally{e.close();}
+ }
+});
