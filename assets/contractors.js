@@ -45,6 +45,7 @@ function showError(message){error.textContent=message;error.focus();}
 form.addEventListener('submit',async event=>{
   event.preventDefault();if(submitting||checking||submitted||(!pending&&!ready))return;
   if(pending&&pendingMonth!==new Date(Date.now()).toISOString().slice(0,7))return showError('This application can no longer be safely retried here. Ask Wazoozie Help to confirm reference WZ-B-'+id.slice(0,8).toUpperCase()+' before starting another application.');
+  const retrying=Boolean(pending);
   if(!pending){
     for(const field of form.querySelectorAll('input,select,textarea'))if(!field.reportValidity())return;
     const fields=new FormData(form);const services=fields.getAll('services');
@@ -57,7 +58,8 @@ form.addEventListener('submit',async event=>{
   try{
     const {response,result}=await requestJSON('/api/contractor-applications',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(pending)},20000);
     if(!response.ok){
-      if([400,422,429].includes(response.status)){pending=undefined;lock(false);}
+      // A rejection on a retry cannot disprove an earlier committed save.
+      if(!retrying&&[400,422,429].includes(response.status)){pending=undefined;lock(false);}
       throw new Error(result?.error||'We could not confirm that your application was saved.');
     }
     if(result?.status!=='awaiting_review'||result.reference!==id||result.published!==false||result.charged!==false||!['automation_accepted','pending','failed','not_sent'].includes(result.officeDelivery))throw new Error('We could not confirm your application reference.');
