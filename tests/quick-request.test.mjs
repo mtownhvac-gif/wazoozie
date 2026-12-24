@@ -7,9 +7,10 @@ import {validateBrief} from '../server/brief-validation.mjs';
 import {emailPayload} from '../server/provider-email.mjs';
 let sequence=0;
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
-async function page(handler,{search='?intent=comfort&entry=home',notes,intent='secondopinion',age=0}={}) {
+async function page(handler,{search='?intent=comfort&entry=home',notes,intent='secondopinion',age=0,legacyMarkup=false}={}) {
  const dom=new JSDOM(readFileSync('dist/request/index.html','utf8'),{url:'https://wazoozie.com/request/'+search}),d=dom.window.document,previous=new Map(),requests=[],timers=new Map();
  for(const key of ['document','location','FormData','sessionStorage']){previous.set(key,Object.getOwnPropertyDescriptor(globalThis,key));Object.defineProperty(globalThis,key,{value:dom.window[key],configurable:true});}
+ if(legacyMarkup)for(const id of ['receipt-details-copy','receipt-details-note','receipt-details-status','receipt-details-fallback'])d.getElementById(id)?.remove();
  const originalFetch=globalThis.fetch,originalNow=Date.now,originalTimer=setTimeout,originalClear=clearTimeout;let now=originalNow();Date.now=()=>now;
  globalThis.fetch=async(url,options)=>{requests.push({url,options});if(handler)return handler(url,options);return Response.json(url.includes('capabilities')?{captureReady:true,emailProviders:['middletown','ryan']}:{reference:JSON.parse(options.body).id,status:'saved',providerDelivery:'automation_accepted'});};
  globalThis.setTimeout=(callback,delay)=>{if([12000,20000].includes(delay)){const token={};timers.set(token,{callback,delay});return token;}return originalTimer(callback,delay);};globalThis.clearTimeout=token=>timers.has(token)?timers.delete(token):originalClear(token);
@@ -295,4 +296,56 @@ test('a later rejection cannot unlock an earlier uncertain save or change its re
    assert.equal(e.dom.window.localStorage.length,0);assert.equal(e.dom.window.sessionStorage.length,0);
   }finally{e.close();}
  }
+});
+
+
+test('full saved request details copy only after an explicit click and use the same frozen office follow-up as the email draft',async()=>{
+ for(const delivery of ['pending','failed','automation_accepted','not_sent']){
+  const e=await page(async(url,options)=>Response.json(url.includes('capabilities')?{captureReady:true,emailProviders:['middletown','ryan']}:{reference:JSON.parse(options.body).id,status:'saved',providerDelivery:delivery}),{search:'?intent=electrical&entry=pricing&private=DO-NOT-COPY'});
+  let copied;try{
+   Object.defineProperty(e.dom.window.navigator,'clipboard',{value:{async writeText(text){copied=text;}},configurable:true});
+   const button=e.$('receipt-details-copy');assert.equal(button.disabled,true);assert.equal(button.type,'button');assert.equal(button.getAttribute('aria-describedby'),'receipt-details-note');assert.match(e.$('receipt-details-note').textContent,/contact and project details/);
+   button.click();await tick();assert.equal(copied,undefined);assert.equal(e.$('receipt-email-fallback').hidden,true);
+   e.complete();e.form.elements.email.value='test@example.invalid';e.submit();await tick();assert.equal(button.disabled,false);assert.equal(copied,undefined,'saving must not touch the clipboard');
+   const saved=JSON.parse(e.posts()[0].options.body);e.form.elements.name.value='UNSUBMITTED EDIT';e.form.elements.details.value='UNSUBMITTED DETAILS';
+   button.click();await tick();assert.match(copied,/Selected business: Ryan Dugan Electric LLC/);assert.ok(copied.includes(saved.details));assert.ok(copied.includes('Reference: WZ-'+saved.id.slice(0,8).toUpperCase()));
+   assert.match(copied,/Name: Synthetic Test/);assert.match(copied,/Phone: 202-555-0100/);assert.match(copied,/Email: test@example.invalid/);assert.match(copied,/Please match the reference/);assert.match(copied,/No appointment has been booked/);
+   assert.doesNotMatch(copied,/UNSUBMITTED|DO-NOT-COPY|consentVersion|startedAt/);
+   const email=e.$('receipt-email');email.addEventListener('click',event=>event.preventDefault());email.click();assert.equal(new URL(email.href).searchParams.get('body'),copied);
+   assert.match(e.$('receipt-details-status').textContent,/Copying does not send an email/);assert.equal(e.posts().length,1);
+   assert.equal(e.dom.window.localStorage.length,0);assert.equal(e.dom.window.sessionStorage.length,0);
+  }finally{e.close();}
+ }
+});
+
+test('missing or denied clipboard access leaves selectable saved details without claiming they were copied',async()=>{
+ for(const blocked of [false,true]){
+  const e=await page();try{
+   if(blocked)Object.defineProperty(e.dom.window.navigator,'clipboard',{value:{async writeText(){throw Error('Permission denied');}},configurable:true});
+   e.complete();e.submit();await tick();e.$('receipt-details-copy').click();await tick();
+   const text=e.$('receipt-details-text');assert.equal(e.$('receipt-details-fallback').hidden,false);assert.equal(text.readOnly,true);assert.equal(e.d.activeElement,text);
+   assert.equal(text.selectionStart,0);assert.equal(text.selectionEnd,text.value.length);assert.match(text.value,/WAZOOZIE REQUEST FOLLOW-UP/);assert.match(text.value,/Name: Synthetic Test/);
+   assert.match(e.$('receipt-details-status').textContent,/Automatic copying was unavailable/);assert.doesNotMatch(e.$('receipt-details-status').textContent,/details copied/);assert.equal(e.posts().length,1);
+  }finally{e.close();}
+ }
+});
+
+test('uncertain or mismatched saves cannot expose full contact details through the copy fallback',async()=>{
+ for(const mode of ['uncertain','mismatch']){
+  const e=await page(async url=>url.includes('capabilities')?Response.json({captureReady:true,emailProviders:['middletown']}):mode==='uncertain'?Response.json({error:'Synthetic uncertain save'},{status:503}):Response.json({status:'saved',reference:'wrong-reference',providerDelivery:'pending'}));
+  let copied;try{
+   Object.defineProperty(e.dom.window.navigator,'clipboard',{value:{async writeText(text){copied=text;}},configurable:true});e.complete();e.submit();await tick();
+   e.$('receipt-details-copy').dispatchEvent(new e.dom.window.Event('click'));await tick();assert.equal(copied,undefined);assert.equal(e.$('receipt-email-fallback').hidden,true);assert.equal(e.$('receipt-details-fallback').hidden,true);assert.equal(e.$('receipt-details-text').value,'');assert.equal(e.posts().length,1);
+  }finally{e.close();}
+ }
+});
+
+
+test('cached older request markup still submits with the new script when full-detail copy controls are absent',async()=>{
+ const e=await page(undefined,{legacyMarkup:true});try{
+  assert.equal(e.$('receipt-details-copy'),null);e.complete();e.submit();await tick();
+  assert.equal(e.posts().length,1);assert.equal(e.$('request-receipt').hidden,false);
+  const email=e.$('receipt-email');email.addEventListener('click',event=>event.preventDefault());email.click();
+  assert.equal(new URL(email.href).pathname,'wazooziehelp@gmail.com');assert.match(new URL(email.href).searchParams.get('body'),/Name: Synthetic Test/);
+ }finally{e.close();}
 });
