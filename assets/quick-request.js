@@ -113,10 +113,10 @@ $('receipt-copy').addEventListener('click', async () => {
     $('receipt-copy-status').textContent = 'Automatic copying was unavailable. Your receipt is selected below so you can copy it yourself.';
   }
 });
-$('receipt-email').addEventListener('click', event => {
-  if (!complete || !savedRequest) {event.preventDefault(); return;}
+function savedFollowupText() {
+  if (!complete || !savedRequest) return '';
   const data = savedRequest;
-  const message = ['WAZOOZIE REQUEST FOLLOW-UP', `Reference: WZ-${data.id.slice(0,8).toUpperCase()}`,
+  return ['WAZOOZIE REQUEST FOLLOW-UP', `Reference: WZ-${data.id.slice(0,8).toUpperCase()}`,
     `Selected business: ${BUSINESSES[data.provider].name}`, `Service: ${INTENTS[data.intent].label}`,
     `Referral source: ${data.source}`, `Request-link context: ${data.entryContext}`,
     ...(savedNeighborCode ? [`Neighbor introduction code: ${savedNeighborCode}`, 'Attribution only. The office must verify a qualifying paid referral under the existing terms before any service credit.'] : []),
@@ -124,8 +124,28 @@ $('receipt-email').addEventListener('click', event => {
     `Location: ${data.town}, ${data.state} ${data.zip}`, `Timing: ${data.timing}`, `Property: ${data.property} / ${data.role}`, '', data.details, '',
     'This request was saved with Wazoozie. Its automatic alert may also arrive. Please match the reference before creating another request.',
     'No appointment has been booked.'].join('\n');
+}
+$('receipt-email').addEventListener('click', event => {
+  const message = savedFollowupText();
+  if (!message) {event.preventDefault(); return;}
+  const data = savedRequest;
   event.currentTarget.href = 'mailto:wazooziehelp@gmail.com?subject=' + encodeURIComponent('Wazoozie request follow-up WZ-' + data.id.slice(0,8).toUpperCase()) + '&body=' + encodeURIComponent(message);
   $('receipt-email-note').textContent = 'Review the recipient and all request details in your email app, then send only if you want to follow up. Opening this draft does not confirm delivery.';
+});
+$('receipt-details-copy')?.addEventListener('click', async () => {
+  const message = savedFollowupText();
+  if (!message) return;
+  try {
+    const clipboard = document.defaultView.navigator.clipboard;
+    if (!clipboard?.writeText) throw new Error('Clipboard unavailable');
+    await clipboard.writeText(message);
+    $('receipt-details-fallback').hidden = true;
+    $('receipt-details-status').textContent = 'Saved request details copied. Paste them into your email to wazooziehelp@gmail.com, review them and send it yourself. Copying does not send an email.';
+  } catch {
+    const text = $('receipt-details-text'); text.value = message;
+    $('receipt-details-fallback').hidden = false; text.focus(); text.select();
+    $('receipt-details-status').textContent = 'Automatic copying was unavailable. Select and copy the saved details below, then review them in your email before sending.';
+  }
 });
 form.addEventListener('submit', async event => {
   event.preventDefault();
@@ -165,6 +185,7 @@ form.addEventListener('submit', async event => {
     }
     $('receipt-email').dataset.requestProvider = savedRequest.provider;
     $('receipt-email-fallback').hidden = false;
+    $('receipt-details-copy')?.removeAttribute('disabled');
     $('request-reference').textContent = `Reference: WZ-${id.slice(0,8).toUpperCase()}`;
     $('request-delivery').textContent = result.providerDelivery === 'automation_accepted' ? 'The email service accepted your request for Wazoozie Help to review and forward. Inbox delivery is not yet confirmed.' : result.providerDelivery === 'pending' ? 'Your request is saved. The email alert is waiting for another delivery attempt. Please call if you need help soon.' : 'Your request is saved, but the email alert could not be confirmed. Please call the business directly.';
     $('receipt-contact').replaceChildren(contacts(selectedBusiness()));
