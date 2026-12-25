@@ -73,11 +73,11 @@ form.addEventListener('submit',async event=>{
 });
 
 // Explicit email handoff while automated delivery to the central inbox is unverified.
-const deskLink=document.createElement('a');deskLink.className='btn primary';deskLink.textContent='Email this application to Wazoozie Help ↗';
+const deskLink=document.createElement('a');deskLink.href='mailto:wazooziehelp@gmail.com';deskLink.className='btn primary';deskLink.textContent='Email this application to Wazoozie Help ↗';
 const deskNote=document.createElement('p');deskNote.textContent='Your application was saved privately. To notify the Wazoozie team, open this email draft, review it and send it to wazooziehelp@gmail.com. No email is sent automatically.';
 document.querySelector('#applicationReceipt').append(deskNote,deskLink);
-deskLink.addEventListener('click',()=>{
- if(!submitted)return;
+deskLink.addEventListener('click',event=>{
+ if(!submitted){event.preventDefault();return;}
  const entries=Object.entries(submitted).filter(([key])=>!['fax','company','consent','consentVersion','id','startedAt'].includes(key));
  const body=['WAZOOZIE BUSINESS APPLICATION',`Reference WZ-B-${id.slice(0,8).toUpperCase()}`,...entries.map(([key,value])=>`${key}: ${Array.isArray(value)?value.join(", "):value}`)].join('\n');
  deskLink.href='mailto:wazooziehelp@gmail.com?subject='+encodeURIComponent('Wazoozie business introduction')+'&body='+encodeURIComponent(body);
