@@ -99,3 +99,34 @@ test('first-attempt application rejections still allow corrections before a new 
   }finally{e.close();}
  }
 });
+
+
+test('the saved application email fallback is a keyboard-focusable link and prepares only frozen details on activation',async()=>{
+ for(const delivery of ['pending','failed','automation_accepted','not_sent']){
+  const e=await page(async(url,options)=>url.includes('capabilities')?capability():Response.json({...receipt(options),officeDelivery:delivery}));
+  try{
+   e.fill();e.submit();await tick();assert.equal(e.$('applicationReceipt').hidden,false);
+   const link=e.$('applicationReceipt').querySelector('a.btn.primary'),saved=JSON.parse(e.posts()[0].options.body);
+   link.focus();assert.equal(e.d.activeElement,link,'keyboard users must be able to focus the email fallback');
+   assert.equal(link.getAttribute('href'),'mailto:wazooziehelp@gmail.com','the fallback must be a native link before activation');
+   assert.equal(new URL(link.href).search,'','focus alone must not prepare an email containing private details');
+   e.form.elements.businessName.value='UNSUBMITTED EDIT';
+   link.addEventListener('click',event=>event.preventDefault());link.click();
+   const draft=new URL(link.href),body=draft.searchParams.get('body');assert.equal(draft.pathname,'wazooziehelp@gmail.com');
+   assert.ok(body.includes('Reference WZ-B-'+saved.id.slice(0,8).toUpperCase()));assert.match(body,/businessName: Synthetic business/);assert.match(body,/phone: 202-555-0100/);assert.doesNotMatch(body,/UNSUBMITTED EDIT|consentVersion|startedAt/);
+   assert.equal(e.posts().length,1);assert.equal(e.dom.window.localStorage.length,0);assert.equal(e.dom.window.sessionStorage.length,0);
+  }finally{e.close();}
+ }
+});
+
+test('activating the application email fallback before a matching save cancels navigation and includes no private details',async()=>{
+ for(const mode of ['uncertain','mismatched']){
+  const e=await page(async(url,options)=>url.includes('capabilities')?capability():mode==='uncertain'?Response.json({error:'Synthetic uncertain save'},{status:503}):Response.json({...receipt(options),reference:'wrong-reference'}));
+  try{
+   const link=e.$('applicationReceipt').querySelector('a.btn.primary');
+   const activate=()=>{const event=new e.dom.window.MouseEvent('click',{bubbles:true,cancelable:true});const allowed=link.dispatchEvent(event);assert.equal(allowed,false);assert.equal(event.defaultPrevented,true);assert.equal(new URL(link.href).search,'');};
+   activate();assert.equal(e.posts().length,0);e.fill();e.submit();await tick();activate();
+   assert.equal(e.$('applicationReceipt').hidden,true);assert.equal(e.posts().length,1);assert.doesNotMatch(link.href,/Synthetic|202-555/);
+  }finally{e.close();}
+ }
+});
