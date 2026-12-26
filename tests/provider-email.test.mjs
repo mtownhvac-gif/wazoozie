@@ -51,7 +51,7 @@ test('durable email outbox saves before sending, retries failures and does not r
  let calls=0,fail=true,received,failureStatus=503;
  const mf=new Miniflare(convertV4MiniflareOptions({unsafeInspectDurableObjects:true,modules:true,script:bundled.outputFiles[0].text,compatibilityDate:'2026-11-04',bindings:{MIDDLETOWN_ZAPIER_WEBHOOK:'https://hooks.zapier.com/hooks/catch/123/test/'},durableObjects:{PROJECT_INBOX:{className:'TestInbox',useSQLite:true}},outboundService:async request=>{calls++;received=await request.json();return new Response('{}',{status:fail?failureStatus:200,headers:fail?{'Retry-After':'3600'}:{}});}}));
  try {
-  const input=valid();const call=()=>mf.dispatchFetch('https://wazoozie.com/api/project-briefs',{method:'POST',headers:{Origin:'https://wazoozie.com','Content-Type':'application/json'},body:JSON.stringify(input)});
+  const input=valid();input.details='Synthetic first line\nSecond <script>alert(1)</script> line.';const call=()=>mf.dispatchFetch('https://wazoozie.com/api/project-briefs',{method:'POST',headers:{Origin:'https://wazoozie.com','Content-Type':'application/json'},body:JSON.stringify(input)});
   let response=await call();assert.equal(response.status,201);assert.equal((await response.json()).providerDelivery,'pending');assert.equal(calls,1);
   response=await call();assert.equal(response.status,200);assert.equal((await response.json()).providerDelivery,'pending');assert.equal(calls,1,'duplicate must honor backoff');
   const name='middletown:'+new Date().toISOString().slice(0,7);const sql=await mf.unsafeGetDurableObjectStorage(undefined,'TestInbox',{name});
@@ -66,7 +66,7 @@ test('durable email outbox saves before sending, retries failures and does not r
   await store.runDeliveryAlarm();
   outbox=(await sql.exec('SELECT state,attempts,last_result,last_http_status FROM email_outbox'))[0];
   assert.deepEqual(outbox,{state:'automation_accepted',attempts:2,last_result:'accepted',last_http_status:200});
-  response=await call();assert.equal((await response.json()).providerDelivery,'automation_accepted');assert.equal(calls,2);assert.match(received.message,/&lt;script&gt;/);
+  response=await call();assert.equal((await response.json()).providerDelivery,'automation_accepted');assert.equal(calls,2);assert.match(received.message,/&lt;script&gt;/);assert.ok(received.message.includes('Synthetic first line<br>Second &lt;script&gt;'));assert.equal(JSON.parse((await sql.exec('SELECT payload FROM email_outbox WHERE id=?',input.id))[0].payload).message,received.message);
   response=await call();assert.equal((await response.json()).providerDelivery,'automation_accepted');assert.equal(calls,2);
   input.id=crypto.randomUUID();input.notifyProvider=false;response=await call();assert.equal((await response.json()).providerDelivery,'not_sent');assert.equal(calls,2,'save-only never emails');
   input.id=crypto.randomUUID();input.notifyProvider=true;fail=true;failureStatus=429;
