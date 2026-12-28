@@ -41,7 +41,7 @@ test('persisted office alerts survive configuration loss, runtime restarts and a
  const waitFor=async(context,state,attempts,result)=>{
   for(let i=0;i<200;i++){
    const value=await row(context);
-   if(value?.state===state&&value.attempts===attempts&&(!result||value.last_result===result))return value;
+   if(value?.state===state&&value.attempts===attempts&&value.last_result!=='in_flight'&&(!result||value.last_result===result))return value;
    await delay(25);
   }
   assert.fail(`${context.kind}: scheduled alarm did not reach ${state} after ${attempts} attempts`);

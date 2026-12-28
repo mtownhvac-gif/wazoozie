@@ -50,7 +50,7 @@ test('legacy stored office alerts upgrade without losing payloads or backoff, an
  const pending=rows[0];
  const snapshot=async sql=>sql.exec('SELECT id,payload,state,attempts,next_attempt,expires FROM email_outbox ORDER BY id');
  const expected=rows.slice().sort((a,b)=>a.id.localeCompare(b.id));
- const waitFor=async(sql,attempts,state)=>{for(let i=0;i<200;i++){const row=(await sql.exec('SELECT * FROM email_outbox WHERE id=?',pending.id))[0];if(row.attempts===attempts&&row.state===state)return row;await delay(25);}assert.fail('Local scheduled retry did not finish');};
+ const waitFor=async(sql,attempts,state)=>{for(let i=0;i<200;i++){const row=(await sql.exec('SELECT * FROM email_outbox WHERE id=?',pending.id))[0];if(row.attempts===attempts&&row.state===state&&row.last_result!=='in_flight')return row;await delay(25);}assert.fail('Local scheduled retry did not finish');};
  try{
   mf=boot(legacy);let c=await context();await c.store.seed(rows,now);
   assert.equal((await c.sql.exec('PRAGMA table_info(email_outbox)')).some(x=>x.name==='last_result'),false);

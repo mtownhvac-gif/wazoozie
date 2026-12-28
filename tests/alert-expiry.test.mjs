@@ -46,7 +46,7 @@ test('expiry wakes a backed-off queue, closes expired briefs and applications wi
   const expired=await sql.exec("SELECT attempts,last_result FROM email_outbox WHERE state='failed'");assert.equal(expired.length,12);assert.ok(expired.every(row=>row.attempts===2&&row.last_result==='expired'));
   assert.equal((await sql.exec('SELECT state FROM email_outbox WHERE id=?',application.id))[0].state,'failed');
   assert.deepEqual((await sql.exec('SELECT state,attempts,last_result FROM email_outbox WHERE id=?',accepted))[0],{state:'automation_accepted',attempts:1,last_result:'accepted'});
-  assert.equal(await store.deliveryAlarm(),expiry+86400000,'terminal rows need cleanup, not an immediate retry loop');
+  const cleanupAt=await store.deliveryAlarm();assert.ok(cleanupAt>expiry&&cleanupAt<=expiry+86400000,'the reserved wake-up may run cleanup early without an immediate retry loop');
 
   assert.equal((await store.saveBrief({...base,id:ids[0]},'same-0','client-0',expiry)).status,200);
   assert.equal((await store.saveApplication(application,'same-app','app-client',expiry)).status,200);

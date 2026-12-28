@@ -35,7 +35,7 @@ test('concurrent identical requests share one saved brief and office alert acros
   const first=data(),held=await burst(first);
   assert.deepEqual(held.map(x=>x.status).sort(),[200,200,200,200,201]);
   assert.ok(held.every(x=>x.receipt.reference===first.id&&x.receipt.status==='saved'&&x.receipt.providerDelivery==='pending'));
-  assert.equal(sent.length,1);assert.equal((await row(first.id)).attempts,0,'save receipts must not wait for the held webhook');
+  assert.equal(sent.length,1);assert.equal((await row(first.id)).attempts,1,'save receipts must not wait for the reserved webhook attempt');
   const conflict=await post({...first,details:'Different synthetic details under the same reference.'});assert.equal(conflict.status,409);assert.equal(sent.length,1);
   assert.equal(typeof release,'function');mode='healthy';release();
   const accepted=await waitFor(first.id,'automation_accepted');assert.equal(accepted.attempts,1);

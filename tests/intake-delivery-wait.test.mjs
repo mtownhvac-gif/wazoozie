@@ -41,7 +41,7 @@ test('slow office handoffs acknowledge committed SQLite briefs and applications 
    const name=(kind==='brief'?'middletown:':'applications:')+new Date().toISOString().slice(0,7);
    const sql=await mf.unsafeGetDurableObjectStorage(undefined,'ProjectInbox',{name});
    assert.equal((await sql.exec('SELECT count(*) AS n FROM '+(kind==='brief'?'project_briefs':'contractor_applications')))[0].n,1);
-   assert.deepEqual((await sql.exec('SELECT state,attempts FROM email_outbox'))[0],{state:'pending',attempts:0});
+   assert.deepEqual((await sql.exec('SELECT state,attempts FROM email_outbox'))[0],{state:'pending',attempts:1});
    assert.equal(calls,kind==='brief'?1:2);assert.equal(typeof release,'function');release();release=undefined;
    const duplicate=await call();assert.equal(duplicate.status,200);assert.equal((await duplicate.json())[kind==='brief'?'providerDelivery':'officeDelivery'],'automation_accepted');
    assert.deepEqual((await sql.exec('SELECT state,attempts FROM email_outbox'))[0],{state:'automation_accepted',attempts:1});
