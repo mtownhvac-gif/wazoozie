@@ -41,7 +41,8 @@ test('office alerts stop after ten failures but preserve success on the final at
     if(attempt<10){assert.ok(current.next_attempt>now);assert.ok(await store.deliveryAlarm()<=current.next_attempt);now=current.next_attempt;await store.clock(now);}
    }
    const terminal=await row();assert.ok(now<terminal.expires,'attempt limit must be tested before expiry');
-   assert.equal(await store.deliveryAlarm(),now+86400000,'terminal alerts need cleanup, not an immediate retry loop');
+   const cleanupAt=await store.deliveryAlarm();
+   assert.ok(cleanupAt>now&&cleanupAt<=now+86400000,'the reserved wake-up may run cleanup early, without an immediate retry loop');
    // Neither an alarm nor a homeowner retry may resurrect terminal work.
    now+=86400000;await store.clock(now);status=200;
    await store.runAlarm();assert.equal((await store.saveBrief(data,'same','client',now)).status,200);

@@ -182,6 +182,12 @@ export class ProjectInbox extends DurableObject {
     let httpStatus = null;
     let retryAfter = null;
     if (configured) {
+      // Reserve the attempt and a conservative retry wait before external I/O.
+      // A runtime stop after the send must not erase the attempt or immediately
+      // replay an uncertain handoff on restart. Normal responses refine this wait.
+      const reservedNext = now + 8000 + emailRetryDelay(row.attempts + 1, null, now);
+      this.ctx.storage.sql.exec("UPDATE email_outbox SET attempts=?,next_attempt=?,last_attempt=?,last_result='in_flight',last_http_status=NULL WHERE id=?", row.attempts + 1, reservedNext, now, id);
+      await this.scheduleEmailAlarm(now);
       try {
         const response = await fetch(hook, {method:'POST', redirect:'manual', headers:{'Content-Type':'application/json'}, body:row.payload, signal:AbortSignal.timeout(8000)});
         accepted = response.ok;

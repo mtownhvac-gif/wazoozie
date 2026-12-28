@@ -31,11 +31,11 @@ test('a hung office handoff times out after a saved receipt, retains backoff, an
   const name='middletown:'+new Date().toISOString().slice(0,7);
   const sql=await mf.unsafeGetDurableObjectStorage(undefined,'TestInbox',{name});
   const row=async()=>(await sql.exec('SELECT state,attempts,next_attempt,last_attempt,last_result,last_http_status FROM email_outbox'))[0];
-  const initial=await row();assert.deepEqual({state:initial.state,attempts:initial.attempts},{state:'pending',attempts:0},'receipt must return while the upstream is still hung');
+  const initial=await row();assert.deepEqual({state:initial.state,attempts:initial.attempts},{state:'pending',attempts:1},'receipt must return while the reserved upstream attempt is still hung');
   assert.equal(calls,1);
   let pending;
   const deadline=Date.now()+20000;
-  while(Date.now()<deadline){pending=await row();if(pending.attempts===1)break;await delay(100);}
+  while(Date.now()<deadline){pending=await row();if(pending.last_result==='transport_error')break;await delay(100);}
   assert.equal(pending.attempts,1,'the production fetch deadline must finish the failed attempt');
   assert.equal(pending.state,'pending');assert.equal(pending.last_result,'transport_error');assert.equal(pending.last_http_status,null);
   assert.ok(pending.next_attempt-pending.last_attempt>=60000,'transport time must not consume ordinary retry backoff');
