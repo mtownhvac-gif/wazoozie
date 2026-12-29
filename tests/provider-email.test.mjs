@@ -67,6 +67,7 @@ test('durable email outbox saves before sending, retries failures and does not r
   outbox=(await sql.exec('SELECT state,attempts,last_result,last_http_status FROM email_outbox'))[0];
   assert.deepEqual(outbox,{state:'automation_accepted',attempts:2,last_result:'accepted',last_http_status:200});
   response=await call();assert.equal((await response.json()).providerDelivery,'automation_accepted');assert.equal(calls,2);assert.match(received.message,/&lt;script&gt;/);assert.ok(received.message.includes('Synthetic first line<br>Second &lt;script&gt;'));assert.equal(JSON.parse((await sql.exec('SELECT payload FROM email_outbox WHERE id=?',input.id))[0].payload).message,received.message);
+  assert.ok(received.message.includes('href="tel:+12025550100"'));assert.ok(received.message.includes('href="mailto:synthetic%40example.invalid"'),'the durable retry must retain the original callback actions');
   response=await call();assert.equal((await response.json()).providerDelivery,'automation_accepted');assert.equal(calls,2);
   input.id=crypto.randomUUID();input.notifyProvider=false;response=await call();assert.equal((await response.json()).providerDelivery,'not_sent');assert.equal(calls,2,'save-only never emails');
   input.id=crypto.randomUUID();input.notifyProvider=true;fail=true;failureStatus=429;

@@ -9,7 +9,7 @@ function checkBody(payload){
  assert.ok(payload.message.includes(formatted),'mixed and blank textarea lines must survive HTML rendering');
  assert.doesNotMatch(payload.message,/\r|\n|&amp;lt;/);
  const dom=new JSDOM(payload.message);try{
-  assert.equal(dom.window.document.querySelector('b,script,img,a'),null,'typed markup must remain text');
+  assert.equal(dom.window.document.querySelector('b,script,img'),null,'typed markup must remain text');
   assert.ok(dom.window.document.body.textContent.includes('Next <b>literal</b>'));
  }finally{dom.window.close();}
 }

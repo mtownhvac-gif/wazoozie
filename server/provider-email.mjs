@@ -5,6 +5,24 @@ import {BUSINESSES,INTENTS} from '../project-config.mjs';
 const escape = value => String(value || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Escape user markup first; preserve textarea line breaks only in the HTML body.
 const bodyLine = value => escape(value).replace(/\r\n?|\n/g, '<br>');
+// Explicit actions in the private alert; never turn project text into links.
+function callbackActions(data) {
+  const actions = [];
+  const phone = typeof data.phone === 'string' ? data.phone.trim() : '';
+  const digits = phone.replace(/\D/g, '');
+  // Local ten-digit and country-prefixed numbers have an unambiguous target.
+  // Leave extensions and other ambiguous entries as the existing plain text.
+  const target = /^\+?[\d().\s-]+$/.test(phone)
+    ? phone.startsWith('+') && digits.length >= 10 && digits.length <= 15 ? '+' + digits
+    : digits.length === 10 ? '+1' + digits
+    : digits.length === 11 && digits.startsWith('1') ? '+' + digits : '' : '';
+  if (target) actions.push(`<a href="tel:${target}">Call ${escape(phone)}</a>`);
+  const email = typeof data.email === 'string' ? data.email.trim() : '';
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    actions.push(`<a href="${escape('mailto:' + encodeURIComponent(email))}">Email ${escape(email)}</a>`);
+  }
+  return actions.length ? '<br><br>Callback actions: ' + actions.join(' · ') : '';
+}
 export function validWebhook(value) {
   try { const u = new URL(value); return u.protocol === 'https:' && u.hostname === 'hooks.zapier.com' && /^\/hooks\/catch\/\d+\/[A-Za-z0-9_-]+\/$/.test(u.pathname) && !u.username && !u.password && !u.search && !u.hash && !u.port; } catch { return false; }
 }
@@ -15,10 +33,10 @@ export function emailPayload(b,receivedAt=Date.now()) {
   lines.splice(3,0,`Name: ${b.name}`,`Phone: ${b.phone}`,`Email: ${b.email || 'Not supplied'}`);
   const introduction = neighborCode(b.neighborCode);
   if (introduction) lines.splice(6,0,`Neighbor introduction code: ${introduction}`,'Attribution only. The office must verify a qualifying paid referral under the existing terms before any service credit.');
-  return {reference:b.id,name:escape(b.name),phone:escape(b.phone),email:escape(b.email),source:'Wazoozie project request',page:'https://wazoozie.com/start/',message:lines.map(bodyLine).join('<br>'),transcript:''};
+  return {reference:b.id,name:escape(b.name),phone:escape(b.phone),email:escape(b.email),source:'Wazoozie project request',page:'https://wazoozie.com/start/',message:lines.map(bodyLine).join('<br>') + callbackActions(b),transcript:''};
 }
 
 export function applicationEmailPayload(a) {
  const message=['WAZOOZIE BUSINESS APPLICATION - manual review',...Object.entries(a).map(([key,value])=>key+': '+(Array.isArray(value)?value.join(', '):value)),'No listing has been published and no payment is authorized.'];
- return {reference:a.id,name:escape(a.contactName),phone:escape(a.phone),email:escape(a.email),source:'Wazoozie contractor application',page:'https://wazoozie.com/for-contractors/',message:message.map(bodyLine).join('<br>'),transcript:''};
+ return {reference:a.id,name:escape(a.contactName),phone:escape(a.phone),email:escape(a.email),source:'Wazoozie contractor application',page:'https://wazoozie.com/for-contractors/',message:message.map(bodyLine).join('<br>') + callbackActions(a),transcript:''};
 }
