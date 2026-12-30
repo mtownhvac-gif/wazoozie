@@ -353,7 +353,11 @@ function shareActions(data, saved) {
   const actions = make('div', '', 'project-actions');
   if (provider.email) {
     const subject = `Wazoozie ${saved ? 'request follow-up' : 'project inquiry'} WZ-${id.slice(0,8).toUpperCase()} · ${INTENTS[data.intent].label}`;
-    actions.append(businessLink(`Email my brief to Wazoozie Help ↗`, `mailto:${provider.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(briefText(data, saved))}`, 'btn primary'));
+    const email = businessLink(`Email my brief to Wazoozie Help ↗`, `mailto:${provider.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(briefText(data, saved))}`, 'btn primary');
+    // Attribute only the explicit follow-up to a confirmed saved request.
+    // An unsaved draft has no confirmed request and stays untagged.
+    if (saved) { email.id = 'project-office-followup'; email.dataset.requestProvider = data.provider; }
+    actions.append(email);
     container.append(make('p', `Your email draft is addressed only to ${provider.email}. You must send it yourself. Wazoozie reviews your request and forwards it to the appropriate business. If your email app does not open, copy or download your brief.${saved ? ' Keep the same reference when following up so the office can match your saved request.' : ''}`, 'project-muted'));
   }
   const copy = make('button', 'Copy my brief', 'btn outline');
