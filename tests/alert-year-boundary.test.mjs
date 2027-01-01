@@ -31,9 +31,13 @@ test('December alerts retain their payload and retry through January intake and 
   // No production request or email can leave this local drill.
   outboundService:async request=>{assert.equal(new URL(request.url).hostname,'hooks.zapier.com');sent.push(await request.text());return new Response('{}',{status});}
  }));
- const december=Date.UTC(2026,11,31,23,59,30),january=Date.UTC(2027,0,1,0,0,1);
+ // Date.now overrides do not move the platform's real alarm clock. Keep the
+ // modeled boundary safely in the future so persisted alarms cannot race the drill.
+ const boundaryYear=new Date().getUTCFullYear()+1;
+ const december=Date.UTC(boundaryYear,11,31,23,59,30),january=Date.UTC(boundaryYear+1,0,1,0,0,1);
+ const monthOf=now=>new Date(now).toISOString().slice(0,7);
  const cases=[];
- for(const [month,now] of [['2026-12',december],['2027-01',january]])for(const kind of ['brief','application']){
+ for(const [month,now] of [[monthOf(december),december],[monthOf(january),january]])for(const kind of ['brief','application']){
   const common={id:crypto.randomUUID(),startedAt:now-5000,phone:'202-555-0100',email:'synthetic@example.invalid',town:'Media',state:'PA',consent:true};
   const data=kind==='brief'?{...common,provider:'middletown',intent:'comfort',notifyProvider:true,name:'Synthetic test',zip:'19063',details:'Synthetic local year-boundary drill only.',timing:'Planning ahead',role:'Homeowner',property:'House',equipment:'',source:'start-page',consentVersion:CONSENT_VERSION}:{...common,businessName:'Synthetic business',contactName:'Synthetic test',website:'',coverage:'Media and nearby towns',registration:'',insurance:'yes',services:['carpentry'],interest:'standard',notes:'Synthetic local year-boundary drill only.',consentVersion:APPLICATION_CONSENT_VERSION};
   cases.push({month,now,kind,data,name:(kind==='brief'?'middletown:':'applications:')+month});
