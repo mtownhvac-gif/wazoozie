@@ -33,6 +33,9 @@ export function emailPayload(b,receivedAt=Date.now()) {
   lines.splice(3,0,`Name: ${b.name}`,`Phone: ${b.phone}`,`Email: ${b.email || 'Not supplied'}`);
   const introduction = neighborCode(b.neighborCode);
   if (introduction) lines.splice(6,0,`Neighbor introduction code: ${introduction}`,'Attribution only. The office must verify a qualifying paid referral under the existing terms before any service credit.');
+  // Surface only the validated timing choice, not keywords in free-text notes.
+  // The office still has to assess the request; this is never a dispatch promise.
+  if (b.timing === 'Urgent') lines.unshift('Homeowner timing: Urgent (self-reported).', 'This email is not an emergency dispatch. No appointment or response time is confirmed.', '');
   return {reference:b.id,name:escape(b.name),phone:escape(b.phone),email:escape(b.email),source:'Wazoozie project request',page:'https://wazoozie.com/start/',message:lines.map(bodyLine).join('<br>') + callbackActions(b),transcript:''};
 }
 
